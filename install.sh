@@ -197,6 +197,29 @@ install -m 644 "$SRC/tools/sunfounder-tft35ips-x11.desktop" \
 install -m 644 "$SRC/tools/sunfounder-tft35ips-calibrate.desktop" \
     /etc/xdg/autostart/sunfounder-tft35ips-calibrate.desktop
 
+# Raspberry Pi OS runs labwc, which needs two per-user settings we cannot infer:
+# the touchscreen has no output association, and a new window opens on the
+# focused output (with server-side decorations). Both are labwc's documented
+# hooks, written idempotently and only when labwc is the desktop.
+configure_labwc() {
+    RC="/home/$USER_NAME/.config/labwc/rc.xml"
+    [ -f "$RC" ] || return 0
+    if ! grep -q "ADS7846 Touchscreen" "$RC"; then
+        cp "$RC" "$RC.bak-tft35ips"
+        sed -i 's#</openbox_config>#\t<touch deviceName="ADS7846 Touchscreen" mapToOutput="SPI-1"/>\n</openbox_config>#' "$RC"
+    fi
+    if ! grep -q "touch-calibrate" "$RC"; then
+        cp "$RC" "$RC.bak-tft35ips"
+        if grep -q "<windowRules>" "$RC"; then
+            sed -i 's#<windowRules>#<windowRules>\n\t\t<windowRule identifier="touch-calibrate">\n\t\t\t<action name="MoveToOutput" output="SPI-1"/>\n\t\t\t<action name="ToggleFullscreen"/>\n\t\t</windowRule>#' "$RC"
+        else
+            sed -i 's#</openbox_config>#\t<windowRules>\n\t\t<windowRule identifier="touch-calibrate">\n\t\t\t<action name="MoveToOutput" output="SPI-1"/>\n\t\t\t<action name="ToggleFullscreen"/>\n\t\t</windowRule>\n\t</windowRules>\n</openbox_config>#' "$RC"
+        fi
+    fi
+    chown "$USER_NAME:$USER_NAME" "$RC" 2>/dev/null || true
+}
+configure_labwc
+
 # the driver only works after a reboot, so the calibration is offered by the
 # autostart helper on the first desktop login (it stops once a matrix exists)
 
