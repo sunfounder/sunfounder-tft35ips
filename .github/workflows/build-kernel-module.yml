@@ -26,6 +26,7 @@ jobs:
     container: debian:bookworm
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
+      ubuntu_matrix: ${{ steps.gen.outputs.ubuntu_matrix }}
     steps:
       - name: Find the current kernel header packages
         shell: bash
@@ -149,8 +150,20 @@ jobs:
           json.dump(kept, open("/tmp/matrix.json", "w"))
           PY
           fi
+          # Raspberry Pi OS kernels run on the plain runner; the Ubuntu ones
+          # need the Ubuntu 26.10 toolchain, so they get their own job
+          python3 - <<'PY'
+          import json
+          data = json.load(open("/tmp/matrix.json"))
+          json.dump([e for e in data if e.get("source") != "ubuntu"],
+                    open("/tmp/matrix.json", "w"))
+          json.dump([e for e in data if e.get("source") == "ubuntu"],
+                    open("/tmp/ubuntu.json", "w"))
+          PY
           echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "ubuntu_matrix=$(cat /tmp/ubuntu.json)" >> "$GITHUB_OUTPUT"
           cat /tmp/matrix.json
+          cat /tmp/ubuntu.json
 
   deb:
     runs-on: ubuntu-latest
@@ -251,6 +264,73 @@ jobs:
           sudo mkdir -p /usr/src
           sudo ln -sfn "/tmp/hdr/usr/src/${ARM}" "/usr/src/${ARM}"
           sudo ln -sfn "/tmp/hdr/usr/src/${COMMON}" "/usr/src/${COMMON}"
+          echo "headers ready (ubuntu)"
+
+      - name: Build module
+        shell: bash
+        run: |
+          make -C /usr/src/linux-headers-${{ matrix.kernel }} \
+            M="$PWD/driver" \
+            ARCH=arm64 \
+            modules
+          cd driver
+          dtc -@ -I dts -O dtb -o sunfounder-tft35ips.dtbo sunfounder-tft35ips-overlay.dts
+          xz -9 sunfounder-tft35ips.ko
+          echo "built sunfounder-tft35ips.ko.xz and sunfounder-tft35ips.dtbo"
+
+      - name: Stage artifacts
+        run: |
+          mkdir -p out
+          cp driver/sunfounder-tft35ips.ko.xz "out/sunfounder-tft35ips-${{ matrix.kernel }}-arm64.ko.xz"
+          cp driver/sunfounder-tft35ips.dtbo "out/sunfounder-tft35ips-${{ matrix.kernel }}-arm64.dtbo"
+
+      - name: Upload release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          fail_on_unmatched_files: true
+
+  # Ubuntu for Raspberry Pi ships a newer toolchain than the runner has, so
+  # these kernels build inside the matching Ubuntu image. A failure here never
+  # blocks the release: the installer falls back to DKMS on Ubuntu.
+  build-ubuntu:
+    needs: discover
+    if: ${{ needs.discover.outputs.ubuntu_matrix != '[]' }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:stonking
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.ubuntu_matrix) }}
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl xz-utils device-tree-compiler build-essential git
+
+      - uses: actions/checkout@v4
+
+      - name: Fetch kernel headers
+        shell: bash
+        run: |
+          K="${{ matrix.kernel }}"
+          BASE="$(echo "$K" | sed -E 's/-raspi$//')"
+          ARM="linux-headers-${K}"
+          COMMON="linux-raspi-headers-${BASE}"
+          mkdir -p /tmp/debs /tmp/hdr
+          cd /tmp/debs
+          curl -fsSL -o arm.deb "${{ matrix.arm_url }}"
+          curl -fsSL -o common.deb "${{ matrix.common_url }}"
+          ls -l
+          for d in *.deb; do dpkg -x "$d" /tmp/hdr; done
+          test -d "/tmp/hdr/usr/src/${ARM}"
+          test -d "/tmp/hdr/usr/src/${COMMON}"
+          mkdir -p /usr/src
+          ln -sfn "/tmp/hdr/usr/src/${ARM}" "/usr/src/${ARM}"
+          ln -sfn "/tmp/hdr/usr/src/${COMMON}" "/usr/src/${COMMON}"
           echo "headers ready (ubuntu)"
 
       - name: Build module
