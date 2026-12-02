@@ -26,6 +26,7 @@ jobs:
     container: debian:bookworm
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
+      ubuntu_matrix: ${{ steps.gen.outputs.ubuntu_matrix }}
     steps:
       - name: Find the current kernel header packages
         shell: bash
@@ -52,23 +53,6 @@ jobs:
         shell: bash
         run: |
           export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-          if [ -n "${{ inputs.kernel }}" ]; then
-            K="${{ inputs.kernel }}"
-            case "$K" in
-              *2712*) V=2712 ;;
-              *v8*)   V=v8 ;;
-              *raspi*) V=raspi ;;
-              *)      echo "unsupported kernel: $K" >&2; exit 1 ;;
-            esac
-            case "$K" in
-              *raspi*) SRC=ubuntu ;;
-              *)       SRC=rpt ;;
-            esac
-            printf '[{"headers":"linux-headers-%s","kernel":"%s","variant":"%s","source":"%s"}]' "$K" "$K" "$V" "$SRC" > /tmp/matrix.json
-            echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
-            cat /tmp/matrix.json
-            exit 0
-          fi
           python3 - <<'PY' > /tmp/matrix.json
           import json, os, re
 
@@ -84,17 +68,20 @@ jobs:
                       if m:
                           found.add(m.group(1))
 
-          ubuntu = set()
+          ubuntu = {}
           for suite in os.environ.get("UBUNTU_SUITES", "").split():
               path = "/tmp/idx/arm64-ubuntu-" + suite
               if not os.path.exists(path):
                   continue
+              cur_pkg = None
               with open(path) as f:
                   for line in f:
-                      m = re.match(r"Package: linux-headers-(\d+\.\d+\.\d+-\d+-raspi)$",
-                                   line.strip())
-                      if m:
-                          ubuntu.add(m.group(1))
+                      line = line.strip()
+                      if line.startswith("Package: "):
+                          cur_pkg = line.split(" ", 1)[1]
+                      elif line.startswith("Filename: ") and cur_pkg:
+                          ubuntu[cur_pkg] = line.split(" ", 1)[1]
+                          cur_pkg = None
 
           def key(v):
               m = re.match(r"(\d+)\.(\d+)\.(\d+)", v)
@@ -124,22 +111,59 @@ jobs:
                       })
 
           # newest Ubuntu for Raspberry Pi kernels (7.x)
+          versions = sorted({p[len("linux-headers-"):] for p in ubuntu
+                             if p.startswith("linux-headers-")
+                             and re.match(r"linux-headers-\d+\.\d+\.\d+-\d+-raspi$", p)},
+                            key=key)
           per_series = {}
-          for ver in ubuntu:
+          for ver in versions:
               per_series.setdefault(series(ver), []).append(ver)
           for _, vers in per_series.items():
               for ver in sorted(vers, key=key, reverse=True)[:2]:
+                  base = re.sub(r"-raspi$", "", ver)
+                  arm = "linux-headers-" + ver
+                  common = "linux-raspi-headers-" + base
+                  if arm not in ubuntu or common not in ubuntu:
+                      continue
                   include.append({
-                      "headers": "linux-headers-" + ver,
+                      "headers": arm,
                       "kernel": ver,
                       "variant": "raspi",
                       "source": "ubuntu",
+                      "arm_url": "http://archive.ubuntu.com/ubuntu/" + ubuntu[arm],
+                      "common_url": "http://archive.ubuntu.com/ubuntu/" + ubuntu[common],
                   })
 
           print(json.dumps(include))
           PY
+          # a manual run asks for one kernel: keep the same entries (and their
+          # header URLs) and just drop the rest
+          if [ -n "${{ inputs.kernel }}" ]; then
+            K="${{ inputs.kernel }}"
+            python3 - "$K" <<'PY'
+          import json, sys
+          want = sys.argv[1]
+          data = json.load(open("/tmp/matrix.json"))
+          kept = [e for e in data if e["kernel"] == want]
+          if not kept:
+              sys.exit("kernel %s is not in the matrix" % want)
+          json.dump(kept, open("/tmp/matrix.json", "w"))
+          PY
+          fi
+          # Raspberry Pi OS kernels run on the plain runner; the Ubuntu ones
+          # need the Ubuntu 26.10 toolchain, so they get their own job
+          python3 - <<'PY'
+          import json
+          data = json.load(open("/tmp/matrix.json"))
+          json.dump([e for e in data if e.get("source") != "ubuntu"],
+                    open("/tmp/matrix.json", "w"))
+          json.dump([e for e in data if e.get("source") == "ubuntu"],
+                    open("/tmp/ubuntu.json", "w"))
+          PY
           echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "ubuntu_matrix=$(cat /tmp/ubuntu.json)" >> "$GITHUB_OUTPUT"
           cat /tmp/matrix.json
+          cat /tmp/ubuntu.json
 
   deb:
     runs-on: ubuntu-latest
@@ -217,21 +241,22 @@ jobs:
           COMMON="linux-raspi-headers-${BASE}"
           mkdir -p /tmp/debs /tmp/hdr
           cd /tmp/debs
-          # read the archive index directly: apt would resolve dependencies and
-          # pull hundreds of megabytes of unrelated headers
-          for suite in $UBUNTU_SUITES; do
-            curl -fsSL "http://archive.ubuntu.com/ubuntu/dists/$suite/main/binary-arm64/Packages.gz" \
-              | gunzip > "/tmp/idx-ubuntu-$suite" || rm -f "/tmp/idx-ubuntu-$suite"
-          done
-          for pkg in "$ARM" "$COMMON"; do
-            file=$(cat /tmp/idx-ubuntu-* 2>/dev/null \
-              | awk -v p="$pkg" '/^Package: /{cur=$2} cur==p && /^Filename: /{print $2; exit}')
-            if [ -z "$file" ]; then
-              echo "package $pkg not found in $UBUNTU_SUITES" >&2
-              exit 1
-            fi
-            curl -fsSL -o "$(basename "$file")" "http://archive.ubuntu.com/ubuntu/$file"
-          done
+          if [ -n "${{ matrix.arm_url }}" ]; then
+            curl -fsSL -o arm.deb "${{ matrix.arm_url }}"
+            curl -fsSL -o common.deb "${{ matrix.common_url }}"
+          else
+            # manually dispatched single kernel: no URLs in the matrix
+            for suite in $UBUNTU_SUITES; do
+              curl -fsSL "http://archive.ubuntu.com/ubuntu/dists/$suite/main/binary-arm64/Packages.gz" \
+                | gunzip > "/tmp/idx-ubuntu-$suite" || rm -f "/tmp/idx-ubuntu-$suite"
+            done
+            for pkg in "$ARM" "$COMMON"; do
+              file=$(cat /tmp/idx-ubuntu-* 2>/dev/null \
+                | awk -v p="$pkg" '/^Package: /{cur=$2} cur==p && /^Filename: /{print $2; exit}')
+              [ -n "$file" ] || { echo "package $pkg not found" >&2; exit 1; }
+              curl -fsSL -o "$(basename "$file")" "http://archive.ubuntu.com/ubuntu/$file"
+            done
+          fi
           ls -l
           for d in *.deb; do dpkg -x "$d" /tmp/hdr; done
           test -d "/tmp/hdr/usr/src/${ARM}"
@@ -239,6 +264,73 @@ jobs:
           sudo mkdir -p /usr/src
           sudo ln -sfn "/tmp/hdr/usr/src/${ARM}" "/usr/src/${ARM}"
           sudo ln -sfn "/tmp/hdr/usr/src/${COMMON}" "/usr/src/${COMMON}"
+          echo "headers ready (ubuntu)"
+
+      - name: Build module
+        shell: bash
+        run: |
+          make -C /usr/src/linux-headers-${{ matrix.kernel }} \
+            M="$PWD/driver" \
+            ARCH=arm64 \
+            modules
+          cd driver
+          dtc -@ -I dts -O dtb -o sunfounder-tft35ips.dtbo sunfounder-tft35ips-overlay.dts
+          xz -9 sunfounder-tft35ips.ko
+          echo "built sunfounder-tft35ips.ko.xz and sunfounder-tft35ips.dtbo"
+
+      - name: Stage artifacts
+        run: |
+          mkdir -p out
+          cp driver/sunfounder-tft35ips.ko.xz "out/sunfounder-tft35ips-${{ matrix.kernel }}-arm64.ko.xz"
+          cp driver/sunfounder-tft35ips.dtbo "out/sunfounder-tft35ips-${{ matrix.kernel }}-arm64.dtbo"
+
+      - name: Upload release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          fail_on_unmatched_files: true
+
+  # Ubuntu for Raspberry Pi ships a newer toolchain than the runner has, so
+  # these kernels build inside the matching Ubuntu image. A failure here never
+  # blocks the release: the installer falls back to DKMS on Ubuntu.
+  build-ubuntu:
+    needs: discover
+    if: ${{ needs.discover.outputs.ubuntu_matrix != '[]' }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:stonking
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.ubuntu_matrix) }}
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl xz-utils device-tree-compiler build-essential git
+
+      - uses: actions/checkout@v4
+
+      - name: Fetch kernel headers
+        shell: bash
+        run: |
+          K="${{ matrix.kernel }}"
+          BASE="$(echo "$K" | sed -E 's/-raspi$//')"
+          ARM="linux-headers-${K}"
+          COMMON="linux-raspi-headers-${BASE}"
+          mkdir -p /tmp/debs /tmp/hdr
+          cd /tmp/debs
+          curl -fsSL -o arm.deb "${{ matrix.arm_url }}"
+          curl -fsSL -o common.deb "${{ matrix.common_url }}"
+          ls -l
+          for d in *.deb; do dpkg -x "$d" /tmp/hdr; done
+          test -d "/tmp/hdr/usr/src/${ARM}"
+          test -d "/tmp/hdr/usr/src/${COMMON}"
+          mkdir -p /usr/src
+          ln -sfn "/tmp/hdr/usr/src/${ARM}" "/usr/src/${ARM}"
+          ln -sfn "/tmp/hdr/usr/src/${COMMON}" "/usr/src/${COMMON}"
           echo "headers ready (ubuntu)"
 
       - name: Build module
