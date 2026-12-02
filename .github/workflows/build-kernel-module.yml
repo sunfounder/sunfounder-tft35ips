@@ -212,24 +212,14 @@ jobs:
         shell: bash
         run: |
           K="${{ matrix.kernel }}"
-          BASE="$(echo "$K" | sed -E 's/-[0-9]+-raspi$//')"
-          COMMON="linux-headers-${BASE}"
-          mkdir -p /tmp/debs /tmp/hdr
-          cd /tmp/debs
           for suite in $UBUNTU_SUITES; do
             echo "deb http://archive.ubuntu.com/ubuntu $suite main universe"
           done | sudo tee /etc/apt/sources.list.d/ubuntu-kernels.list
           sudo apt-get update
-          sudo apt-get download "linux-headers-${K}:arm64"
-          sudo apt-get download "${COMMON}" || sudo apt-get download "${COMMON}:arm64" || true
-          sudo chown -R "$USER" /tmp/debs
-          for d in *.deb; do dpkg -x "$d" /tmp/hdr; done
-          test -d "/tmp/hdr/usr/src/linux-headers-${K}"
-          sudo mkdir -p /usr/src
-          sudo ln -sfn "/tmp/hdr/usr/src/linux-headers-${K}" "/usr/src/linux-headers-${K}"
-          if [ -d "/tmp/hdr/usr/src/${COMMON}" ]; then
-            sudo ln -sfn "/tmp/hdr/usr/src/${COMMON}" "/usr/src/${COMMON}"
-          fi
+          # installs both the common and the raspi specific header package
+          sudo apt-get install -y --no-install-recommends "linux-headers-${K}"
+          test -d "/usr/src/linux-headers-${K}"
+          ls -d /usr/src/linux-headers-* 2>/dev/null | head -5
           echo "headers ready (ubuntu)"
 
       - name: Build module
