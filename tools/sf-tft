@@ -488,6 +488,39 @@ def cmd_touch_map(args=None):
     return 0 if ok else 1
 
 
+def ensure_labwc_window_rule(user):
+    """Make sure labwc puts the calibration window fullscreen on the panel.
+
+    The installer writes this, but a desktop that was created after the
+    install (or an older install) has no rule, and the window then opens on
+    whichever output has focus - typically the HDMI monitor.
+    """
+    rc = "/home/%s/.config/labwc/rc.xml" % user
+    if not os.path.exists(rc):
+        return False
+    with open(rc, encoding="utf-8") as f:
+        text = f.read()
+    if "touch-calibrate" in text:
+        return False
+    rule = ("\t<windowRules>\n"
+            "\t\t<windowRule identifier=\"touch-calibrate\">\n"
+            "\t\t\t<action name=\"MoveToOutput\" output=\"SPI-1\"/>\n"
+            "\t\t\t<action name=\"ToggleFullscreen\"/>\n"
+            "\t\t</windowRule>\n"
+            "\t</windowRules>\n")
+    if "<windowRules>" in text:
+        new = text.replace("<windowRules>", "<windowRules>\n" + rule, 1)
+    else:
+        new = text.replace("</openbox_config>", rule + "</openbox_config>", 1)
+    if new == text:
+        return False
+    with open(rc + ".bak-tft35ips", "w", encoding="utf-8") as f:
+        f.write(text)
+    with open(rc, "w", encoding="utf-8") as f:
+        f.write(new)
+    return True
+
+
 def cmd_calibrate(args=None):
     if not os.path.isfile(CALIBRATE_BIN):
         say("touch-calibrate not installed; run the installer first")
@@ -496,6 +529,8 @@ def cmd_calibrate(args=None):
     if not user:
         say("no Wayland session found (run this on the desktop)")
         return 1
+    if ensure_labwc_window_rule(user):
+        say("added the calibration window rule; restart the session to apply it")
     os.execvp("runuser", ["runuser", "-u", user, "--", "env",
                           "XDG_RUNTIME_DIR=" + runtime,
                           "WAYLAND_DISPLAY=" + display]
