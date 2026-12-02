@@ -10,6 +10,9 @@ RULES=/etc/udev/rules.d/99-ads7846-calibration.rules
 # handled by a window rule written by the installer).
 if command -v sf-tft >/dev/null 2>&1; then
     sf-tft touch-map --auto >/dev/null 2>&1
+    # a desktop created after the install has no window rule yet: without it
+    # the calibration opens decorated, on top of the panel's top bar
+    sf-tft desktop-setup >/dev/null 2>&1
 fi
 
 [ -f "$RULES" ] && exit 0
