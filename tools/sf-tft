@@ -349,8 +349,52 @@ def cmd_cali_test(args=None):
 
 TOUCHSCREEN_SCHEMA = "org.gnome.desktop.peripherals.touchscreen"
 TOUCHSCREEN_PATH = "/org/gnome/desktop/peripherals/touchscreens/"
-# what the driver's EDID reports for this panel
+# fallback only: the EDID name changed once already (SunFounder -> MHS35-IPS),
+# so the real triple is read from the compositor (see panel_edid_triple)
 PANEL_EDID = ("SFN", "SunFounder", "0x00000001")
+
+# asks GDK, which is what GNOME itself uses to fill that setting
+MONITOR_PROBE = r'''
+import gi
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk
+d = Gdk.Display.get_default()
+if d is not None:
+    for i in range(d.get_n_monitors()):
+        m = d.get_monitor(i)
+        g = m.get_geometry()
+        print("%s\t%s\t%s\t%d\t%d" % (m.get_manufacturer() or "",
+                                      m.get_model() or "",
+                                      m.get_serial() or "",
+                                      g.width, g.height))
+'''
+
+
+def panel_edid_triple():
+    """(vendor, model, serial) of the 3.5" panel as the session reports it.
+
+    Only a monitor that is 480x320 (or its rotated 320x480 form) counts, and
+    only one whose vendor matches the driver's EDID, so another small display
+    on the same machine never gets the touch mapping.
+    """
+    r = run(["python3", "-c", MONITOR_PROBE])
+    if not r or r.returncode != 0:
+        return None
+    for line in r.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 5:
+            continue
+        vendor, model, serial, w, h = parts
+        try:
+            w, h = int(w), int(h)
+        except ValueError:
+            continue
+        if sorted((w, h)) != [320, 480]:
+            continue
+        if vendor != PANEL_EDID[0]:
+            continue
+        return (vendor, model, serial)
+    return None
 
 
 def touch_device_ids():
@@ -401,8 +445,12 @@ def auto_touch_map():
     """Bind the touchscreen to this panel from inside the desktop session.
 
     Runs from the login autostart, so it is already the session user: no
-    runuser round trip. Leaves an existing mapping alone.
+    runuser round trip. Leaves an existing mapping alone, and does nothing at
+    all when the panel is not present (another monitor then keeps its touch).
     """
+    triple = panel_edid_triple()
+    if triple is None:
+        return 0
     dev = touch_device_ids()
     if not dev:
         return 1
@@ -412,7 +460,7 @@ def auto_touch_map():
         text = cur.stdout.strip()
         if text not in ("@as []", "[]", ""):
             return 0
-    value = str(list(PANEL_EDID)).replace('"', "'")
+    value = str(list(triple)).replace('"', "'")
     _gsettings("set", path, "output", value)
     return 0
 
@@ -433,7 +481,8 @@ def cmd_touch_map(args=None):
         ok = gsettings_set(user, runtime, dev, "['', '', '']")
         say("touch mapping cleared" if ok else "failed to clear")
         return 0 if ok else 1
-    value = str(list(PANEL_EDID)).replace('"', "'")
+    triple = panel_edid_triple() or PANEL_EDID
+    value = str(list(triple)).replace('"', "'")
     ok = gsettings_set(user, runtime, dev, value)
     say("%s %s -> %s" % ("mapped" if ok else "failed", dev, value))
     return 0 if ok else 1
