@@ -440,7 +440,9 @@ def cmd_uninstall():
     if config:
         with open(config, encoding="utf-8") as f:
             lines = f.readlines()
-        kept = [l for l in lines if not l.strip().startswith("dtoverlay=" + NAME)]
+        # match anywhere in the line: the overlay may carry parameters
+        # (dtoverlay=<name>,rotate=90) or be commented out
+        kept = [l for l in lines if NAME not in l]
         if len(kept) != len(lines):
             with open(config, "w", encoding="utf-8") as f:
                 f.writelines(kept)
@@ -480,6 +482,40 @@ def cmd_uninstall():
     run(["udevadm", "control", "--reload-rules"])
     if os.path.exists("/run/systemd/system") and run(["update-initramfs", "-u", "-k", "all"]):
         pass
+
+    # desktop leftovers: the labwc touch binding, the calibration window rule and
+    # any rotation the installer/user pinned with wlr-randr in the autostart
+    for home in glob.glob("/home/*") + ["/root"]:
+        rc = os.path.join(home, ".config", "labwc", "rc.xml")
+        if os.path.exists(rc):
+            with open(rc, encoding="utf-8") as f:
+                text = f.read()
+            out, skip = [], False
+            for line in text.splitlines(True):
+                if "ADS7846 Touchscreen" in line:
+                    continue
+                if 'identifier="touch-calibrate"' in line:
+                    skip = True
+                if skip:
+                    if "</windowRule>" in line:
+                        skip = False
+                    continue
+                out.append(line)
+            cleaned = "".join(out)
+            if cleaned != text:
+                cleaned = cleaned.replace("<windowRules>\n\t</windowRules>\n", "")
+                with open(rc, "w", encoding="utf-8") as f:
+                    f.write(cleaned)
+                say("removed the panel entries from " + rc)
+        auto = os.path.join(home, ".config", "labwc", "autostart")
+        if os.path.exists(auto):
+            with open(auto, encoding="utf-8") as f:
+                lines = f.readlines()
+            kept = [l for l in lines if "wlr-randr" not in l or "SPI-1" not in l]
+            if len(kept) != len(lines):
+                with open(auto, "w", encoding="utf-8") as f:
+                    f.writelines(kept)
+                say("removed the rotation autostart line from " + auto)
 
     say("")
     say("Uninstalled. Reboot to remove the display output.")
