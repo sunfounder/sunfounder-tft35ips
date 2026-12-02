@@ -493,25 +493,31 @@ def ensure_labwc_window_rule(user):
 
     The installer writes this, but a desktop that was created after the
     install (or an older install) has no rule, and the window then opens on
-    whichever output has focus - typically the HDMI monitor.
+    whichever output has focus - typically the HDMI monitor, or decorated on
+    the panel with the top bar over it.
     """
     rc = "/home/%s/.config/labwc/rc.xml" % user
     if not os.path.exists(rc):
         return False
     with open(rc, encoding="utf-8") as f:
         text = f.read()
-    if "touch-calibrate" in text:
-        return False
-    rule = ("\t<windowRules>\n"
-            "\t\t<windowRule identifier=\"touch-calibrate\">\n"
-            "\t\t\t<action name=\"MoveToOutput\" output=\"SPI-1\"/>\n"
-            "\t\t\t<action name=\"ToggleFullscreen\"/>\n"
-            "\t\t</windowRule>\n"
-            "\t</windowRules>\n")
-    if "<windowRules>" in text:
-        new = text.replace("<windowRules>", "<windowRules>\n" + rule, 1)
-    else:
-        new = text.replace("</openbox_config>", rule + "</openbox_config>", 1)
+    new = text
+    if "ADS7846 Touchscreen" not in new:
+        new = new.replace(
+            "</openbox_config>",
+            '\t<touch deviceName="ADS7846 Touchscreen" mapToOutput="SPI-1"/>\n'
+            "</openbox_config>", 1)
+    if "touch-calibrate" not in new:
+        rule = ("\t<windowRules>\n"
+                "\t\t<windowRule identifier=\"touch-calibrate\">\n"
+                "\t\t\t<action name=\"MoveToOutput\" output=\"SPI-1\"/>\n"
+                "\t\t\t<action name=\"ToggleFullscreen\"/>\n"
+                "\t\t</windowRule>\n"
+                "\t</windowRules>\n")
+        if "<windowRules>" in new:
+            new = new.replace("<windowRules>", "<windowRules>\n" + rule, 1)
+        else:
+            new = new.replace("</openbox_config>", rule + "</openbox_config>", 1)
     if new == text:
         return False
     with open(rc + ".bak-tft35ips", "w", encoding="utf-8") as f:
@@ -519,6 +525,14 @@ def ensure_labwc_window_rule(user):
     with open(rc, "w", encoding="utf-8") as f:
         f.write(new)
     return True
+
+
+def cmd_desktop_setup(args=None):
+    """Write the labwc entries the panel needs (called from the login helper)."""
+    user, _, _ = wayland_env()
+    if not user:
+        return 1
+    return 0 if not ensure_labwc_window_rule(user) else 0
 
 
 def cmd_calibrate(args=None):
@@ -664,6 +678,7 @@ def main():
         "cali-test": cmd_cali_test,
         "uninstall": cmd_uninstall,
         "touch-map": cmd_touch_map,
+        "desktop-setup": cmd_desktop_setup,
         "status": cmd_status,
     }
     if cmd not in table:
