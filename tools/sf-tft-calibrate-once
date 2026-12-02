@@ -5,6 +5,13 @@
 # moment the driver and the touch device exist (the overlay is applied at boot).
 RULES=/etc/udev/rules.d/99-ads7846-calibration.rules
 
+# GNOME only rotates and scales touch coordinates for a touchscreen that is
+# bound to an output, so do that once per login (no effect on labwc, which is
+# handled by a window rule written by the installer).
+if command -v sf-tft >/dev/null 2>&1; then
+    sf-tft touch-map --auto >/dev/null 2>&1
+fi
+
 [ -f "$RULES" ] && exit 0
 
 # The greeter (gdm's own session) also runs /etc/xdg/autostart entries, but

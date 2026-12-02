@@ -26,6 +26,17 @@ NAMES = ["TOP-LEFT", "TOP-RIGHT", "BOTTOM-LEFT", "BOTTOM-RIGHT"]
 DEBOUNCE = 0.25
 
 
+def labwc_session():
+    """True when the desktop is labwc, which places and fills the window
+    through a window rule; a fullscreen request here would undo that toggle."""
+    try:
+        return subprocess.run(["pgrep", "-x", "labwc"],
+                              stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except Exception:
+        return False
+
+
 def solve3(A, b):
     AtA = [[sum(A[k][i] * A[k][j] for k in range(len(A))) for j in range(3)] for i in range(3)]
     Atb = [sum(A[k][i] * b[k] for k in range(len(A))) for i in range(3)]
@@ -104,13 +115,11 @@ button.primary { background-color: #ffc53d; color: #1a1200;
         # request fullscreen once the surface exists: a request made before
         # realisation is ignored by some compositors, and a settings window
         # sliding over the window then hides both targets and buttons
-        # Wayland gives the client no say over which monitor it lands on and
-        # fullscreen() follows whatever the compositor picks, so keep a plain
-        # 480x320 window (the panel's size) that stays on top and can be
-        # dragged onto the 3.5" screen once.
+        # Wayland gives the client no say over which monitor it lands on, so on
+        # a desktop without a window rule the window is filled on whatever
+        # monitor the compositor picked instead of floating at 480x320
         self.set_keep_above(True)
         self.set_default_size(480, 320)
-        self.set_resizable(False)
         self.present()
         # under XWayland an X11 client may place itself: move onto the 3.5"
         # panel, which Wayland clients are not allowed to do, and fill it
@@ -122,6 +131,7 @@ button.primary { background-color: #ffc53d; color: #1a1200;
                     geo = display.get_monitor(i).get_geometry()
                     if geo.width <= 640 and geo.height <= 480:
                         self.move(geo.x, geo.y)
+                        self.resize(geo.width, geo.height)
                         placed = True
                         break
             except Exception:
@@ -130,6 +140,10 @@ button.primary { background-color: #ffc53d; color: #1a1200;
             # after the move has been applied
             if placed:
                 GLib.timeout_add(400, self._enter_fullscreen)
+        elif not labwc_session():
+            # GNOME on Wayland: no placement, but fullscreen at least keeps the
+            # window from floating as a small decorated one
+            GLib.timeout_add(400, self._enter_fullscreen)
         self.btnbox.hide()
         # do not record anything before the window is actually on screen:
         # starting from the greeter (or before the compositor maps it) records
@@ -143,8 +157,19 @@ button.primary { background-color: #ffc53d; color: #1a1200;
         # second request here would toggle that off; this path is X11 only
         try:
             self.fullscreen()
+            # some compositors ignore the request for a window that has just
+            # been moved, so repeat it once the move is settled
+            GLib.timeout_add(600, self._enter_fullscreen_again)
         except Exception:
             pass
+        return False
+
+    def _enter_fullscreen_again(self):
+        if not self.get_window().get_state() & Gdk.WindowState.FULLSCREEN:
+            try:
+                self.fullscreen()
+            except Exception:
+                pass
         return False
 
     def on_mapped(self, *args):

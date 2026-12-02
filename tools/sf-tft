@@ -328,7 +328,7 @@ def apply_fixes():
         say()
 
 
-def cmd_cali_test():
+def cmd_cali_test(args=None):
     """Open the touch test canvas without recalibrating."""
     if not os.path.isfile(CALIBRATE_BIN):
         say("touch-calibrate not installed; run the installer first")
@@ -392,8 +392,35 @@ def gsettings_set(user, runtime, dev_id, value):
     return bool(r and r.returncode == 0)
 
 
+def _gsettings(*args):
+    """gsettings in the current session (no privilege change)."""
+    return run(["gsettings"] + list(args))
+
+
+def auto_touch_map():
+    """Bind the touchscreen to this panel from inside the desktop session.
+
+    Runs from the login autostart, so it is already the session user: no
+    runuser round trip. Leaves an existing mapping alone.
+    """
+    dev = touch_device_ids()
+    if not dev:
+        return 1
+    path = "%s:%s%s/" % (TOUCHSCREEN_SCHEMA, TOUCHSCREEN_PATH, dev)
+    cur = _gsettings("get", path, "output")
+    if cur and cur.returncode == 0:
+        text = cur.stdout.strip()
+        if text not in ("@as []", "[]", ""):
+            return 0
+    value = str(list(PANEL_EDID)).replace('"', "'")
+    _gsettings("set", path, "output", value)
+    return 0
+
+
 def cmd_touch_map(args=None):
     """Map the touchscreen to this panel (GNOME/Wayland needs it explicitly)."""
+    if args and args[0] == "--auto":
+        return auto_touch_map()
     user, runtime, _ = wayland_env()
     if not user:
         say("no Wayland session found")
@@ -412,7 +439,7 @@ def cmd_touch_map(args=None):
     return 0 if ok else 1
 
 
-def cmd_calibrate():
+def cmd_calibrate(args=None):
     if not os.path.isfile(CALIBRATE_BIN):
         say("touch-calibrate not installed; run the installer first")
         return 1
@@ -427,7 +454,7 @@ def cmd_calibrate():
               + [CALIBRATE_BIN])
 
 
-def cmd_uninstall():
+def cmd_uninstall(args=None):
     """Remove the driver, overlay, tools and configuration."""
     if os.geteuid() != 0:
         say("run as root: sudo sf-tft uninstall")
@@ -522,7 +549,7 @@ def cmd_uninstall():
     return 0
 
 
-def cmd_status():
+def cmd_status(args=None):
     config = config_txt()
     say("overlay : %s" % (overlay_line(config) or "not configured"))
     say("module  : %s (%s)" % ("loaded" if module_loaded() else "not loaded",
@@ -559,7 +586,7 @@ def main():
         say("unknown command: %s\n" % cmd)
         print(__doc__)
         return 2
-    return table[cmd]() or 0
+    return table[cmd](args) or 0
 
 
 if __name__ == "__main__":
