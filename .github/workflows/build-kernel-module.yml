@@ -52,23 +52,6 @@ jobs:
         shell: bash
         run: |
           export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-          if [ -n "${{ inputs.kernel }}" ]; then
-            K="${{ inputs.kernel }}"
-            case "$K" in
-              *2712*) V=2712 ;;
-              *v8*)   V=v8 ;;
-              *raspi*) V=raspi ;;
-              *)      echo "unsupported kernel: $K" >&2; exit 1 ;;
-            esac
-            case "$K" in
-              *raspi*) SRC=ubuntu ;;
-              *)       SRC=rpt ;;
-            esac
-            printf '[{"headers":"linux-headers-%s","kernel":"%s","variant":"%s","source":"%s"}]' "$K" "$K" "$V" "$SRC" > /tmp/matrix.json
-            echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
-            cat /tmp/matrix.json
-            exit 0
-          fi
           python3 - <<'PY' > /tmp/matrix.json
           import json, os, re
 
@@ -152,6 +135,20 @@ jobs:
 
           print(json.dumps(include))
           PY
+          # a manual run asks for one kernel: keep the same entries (and their
+          # header URLs) and just drop the rest
+          if [ -n "${{ inputs.kernel }}" ]; then
+            K="${{ inputs.kernel }}"
+            python3 - "$K" <<'PY'
+          import json, sys
+          want = sys.argv[1]
+          data = json.load(open("/tmp/matrix.json"))
+          kept = [e for e in data if e["kernel"] == want]
+          if not kept:
+              sys.exit("kernel %s is not in the matrix" % want)
+          json.dump(kept, open("/tmp/matrix.json", "w"))
+          PY
+          fi
           echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
           cat /tmp/matrix.json
 
