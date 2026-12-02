@@ -84,17 +84,20 @@ jobs:
                       if m:
                           found.add(m.group(1))
 
-          ubuntu = set()
+          ubuntu = {}
           for suite in os.environ.get("UBUNTU_SUITES", "").split():
               path = "/tmp/idx/arm64-ubuntu-" + suite
               if not os.path.exists(path):
                   continue
+              cur_pkg = None
               with open(path) as f:
                   for line in f:
-                      m = re.match(r"Package: linux-headers-(\d+\.\d+\.\d+-\d+-raspi)$",
-                                   line.strip())
-                      if m:
-                          ubuntu.add(m.group(1))
+                      line = line.strip()
+                      if line.startswith("Package: "):
+                          cur_pkg = line.split(" ", 1)[1]
+                      elif line.startswith("Filename: ") and cur_pkg:
+                          ubuntu[cur_pkg] = line.split(" ", 1)[1]
+                          cur_pkg = None
 
           def key(v):
               m = re.match(r"(\d+)\.(\d+)\.(\d+)", v)
@@ -124,16 +127,27 @@ jobs:
                       })
 
           # newest Ubuntu for Raspberry Pi kernels (7.x)
+          versions = sorted({p[len("linux-headers-"):] for p in ubuntu
+                             if p.startswith("linux-headers-")
+                             and re.match(r"linux-headers-\d+\.\d+\.\d+-\d+-raspi$", p)},
+                            key=key)
           per_series = {}
-          for ver in ubuntu:
+          for ver in versions:
               per_series.setdefault(series(ver), []).append(ver)
           for _, vers in per_series.items():
               for ver in sorted(vers, key=key, reverse=True)[:2]:
+                  base = re.sub(r"-raspi$", "", ver)
+                  arm = "linux-headers-" + ver
+                  common = "linux-raspi-headers-" + base
+                  if arm not in ubuntu or common not in ubuntu:
+                      continue
                   include.append({
-                      "headers": "linux-headers-" + ver,
+                      "headers": arm,
                       "kernel": ver,
                       "variant": "raspi",
                       "source": "ubuntu",
+                      "arm_url": "http://archive.ubuntu.com/ubuntu/" + ubuntu[arm],
+                      "common_url": "http://archive.ubuntu.com/ubuntu/" + ubuntu[common],
                   })
 
           print(json.dumps(include))
@@ -217,21 +231,22 @@ jobs:
           COMMON="linux-raspi-headers-${BASE}"
           mkdir -p /tmp/debs /tmp/hdr
           cd /tmp/debs
-          # read the archive index directly: apt would resolve dependencies and
-          # pull hundreds of megabytes of unrelated headers
-          for suite in $UBUNTU_SUITES; do
-            curl -fsSL "http://archive.ubuntu.com/ubuntu/dists/$suite/main/binary-arm64/Packages.gz" \
-              | gunzip > "/tmp/idx-ubuntu-$suite" || rm -f "/tmp/idx-ubuntu-$suite"
-          done
-          for pkg in "$ARM" "$COMMON"; do
-            file=$(cat /tmp/idx-ubuntu-* 2>/dev/null \
-              | awk -v p="$pkg" '/^Package: /{cur=$2} cur==p && /^Filename: /{print $2; exit}')
-            if [ -z "$file" ]; then
-              echo "package $pkg not found in $UBUNTU_SUITES" >&2
-              exit 1
-            fi
-            curl -fsSL -o "$(basename "$file")" "http://archive.ubuntu.com/ubuntu/$file"
-          done
+          if [ -n "${{ matrix.arm_url }}" ]; then
+            curl -fsSL -o arm.deb "${{ matrix.arm_url }}"
+            curl -fsSL -o common.deb "${{ matrix.common_url }}"
+          else
+            # manually dispatched single kernel: no URLs in the matrix
+            for suite in $UBUNTU_SUITES; do
+              curl -fsSL "http://archive.ubuntu.com/ubuntu/dists/$suite/main/binary-arm64/Packages.gz" \
+                | gunzip > "/tmp/idx-ubuntu-$suite" || rm -f "/tmp/idx-ubuntu-$suite"
+            done
+            for pkg in "$ARM" "$COMMON"; do
+              file=$(cat /tmp/idx-ubuntu-* 2>/dev/null \
+                | awk -v p="$pkg" '/^Package: /{cur=$2} cur==p && /^Filename: /{print $2; exit}')
+              [ -n "$file" ] || { echo "package $pkg not found" >&2; exit 1; }
+              curl -fsSL -o "$(basename "$file")" "http://archive.ubuntu.com/ubuntu/$file"
+            done
+          fi
           ls -l
           for d in *.deb; do dpkg -x "$d" /tmp/hdr; done
           test -d "/tmp/hdr/usr/src/${ARM}"
