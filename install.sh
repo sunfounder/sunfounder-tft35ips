@@ -139,11 +139,18 @@ else
         ok "prebuilt module installed for $KVER ($ARCH)"
     elif download "$RELEASE_URL/$DEB_ASSET" "/tmp/$DEB_ASSET"; then
         # no binary for this exact kernel: use the DKMS package, which builds
-        # the module on this machine
+        # the module on this machine and therefore needs the kernel headers
+        if [ ! -d "/usr/src/linux-headers-$KVER" ]; then
+            info "installing kernel headers for $KVER (needed by DKMS)"
+            apt-get install -y "linux-headers-$KVER" >/dev/null 2>&1 \
+                || apt-get install -y raspberrypi-kernel-headers >/dev/null 2>&1 \
+                || true
+        fi
         apt-get install -y "/tmp/$DEB_ASSET" || dpkg -i "/tmp/$DEB_ASSET" || apt-get -f install -y
         if ! ls /lib/modules/$KVER/updates/dkms/sunfounder-tft35ips.ko* >/dev/null 2>&1; then
             die "the DKMS build failed for $KVER.
-     The driver does not compile against this kernel yet; see:
+     Check that the kernel headers are installed and look at the build log:
+       sudo apt-get install -y linux-headers-$KVER
        dkms status
        tail -40 /var/lib/dkms/sunfounder-tft35ips/1.0.0/build/make.log"
         fi
