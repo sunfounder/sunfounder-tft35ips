@@ -113,17 +113,23 @@ button.primary { background-color: #ffc53d; color: #1a1200;
         self.set_resizable(False)
         self.present()
         # under XWayland an X11 client may place itself: move onto the 3.5"
-        # panel, which Wayland clients are not allowed to do
+        # panel, which Wayland clients are not allowed to do, and fill it
         if os.environ.get("GDK_BACKEND") == "x11":
+            placed = False
             try:
                 display = Gdk.Display.get_default()
                 for i in range(display.get_n_monitors()):
                     geo = display.get_monitor(i).get_geometry()
                     if geo.width <= 640 and geo.height <= 480:
                         self.move(geo.x, geo.y)
+                        placed = True
                         break
             except Exception:
                 pass
+            # fullscreen follows the monitor the window sits on, so ask only
+            # after the move has been applied
+            if placed:
+                GLib.timeout_add(400, self._enter_fullscreen)
         self.btnbox.hide()
         # do not record anything before the window is actually on screen:
         # starting from the greeter (or before the compositor maps it) records
@@ -131,6 +137,15 @@ button.primary { background-color: #ffc53d; color: #1a1200;
         self._reading = False
         self.connect("map-event", self.on_mapped)
         GLib.timeout_add(1000, self.heartbeat)
+
+    def _enter_fullscreen(self):
+        # the labwc setup makes the window fullscreen with a window rule, and a
+        # second request here would toggle that off; this path is X11 only
+        try:
+            self.fullscreen()
+        except Exception:
+            pass
+        return False
 
     def on_mapped(self, *args):
         if not self._reading:
@@ -614,7 +629,12 @@ def main():
     if start_in_test:
         GLib.idle_add(win.start_test)
     win.connect("destroy", Gtk.main_quit)
-    Gtk.main()
+    # Ctrl+C is a normal way out of a fullscreen app on a desktop terminal;
+    # without this the Gtk main loop surfaces a KeyboardInterrupt traceback
+    try:
+        Gtk.main()
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":
