@@ -324,7 +324,10 @@ button.primary { background-color: #ffc53d; color: #1a1200;
         if TAPS > 1:
             tx, ty = self.targets(w, h)[min(self.idx, 3)]
             self.text(cr, "%d/%d" % (self.tap_n + 1, TAPS), 11, ty + 34, self.MUTED, w=w)
-        self.text(cr, self.message, 20, h / 2 - 10, (1, 1, 1), bold=True, w=w)
+        # scale with the window: the panel is 480x320 in landscape but 320x480
+        # once the output is rotated, and a fixed size overflows there
+        self.text(cr, self.message, max(13, int(w / 24)), h / 2 - 10,
+                  (1, 1, 1), bold=True, w=w)
         self.text(cr, self.sub, 12, h - 26, self.MUTED, w=w)
         return False
 
@@ -365,7 +368,7 @@ button.primary { background-color: #ffc53d; color: #1a1200;
         if self.strokes and self.test_tick is None:
             self.test_tick = GLib.timeout_add(120, self.test_tick_cb)
         title = "CALIBRATION TEST"
-        self.text(cr, title, 17, 12, (1, 1, 1), bold=True, w=w)
+        self.text(cr, title, max(12, int(w / 28)), 12, (1, 1, 1), bold=True, w=w)
         self.text(cr, "DRAW TO TEST THE TOUCH", 11, 36, self.MUTED, w=w)
         return False
     def read_loop(self):
