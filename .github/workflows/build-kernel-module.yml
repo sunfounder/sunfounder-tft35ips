@@ -213,24 +213,30 @@ jobs:
         run: |
           K="${{ matrix.kernel }}"
           BASE="$(echo "$K" | sed -E 's/-[0-9]+-raspi$//')"
-          COMMON="linux-headers-${BASE}"
           mkdir -p /tmp/debs /tmp/hdr
           cd /tmp/debs
+          # read the archive index directly: apt would resolve dependencies and
+          # pull hundreds of megabytes of unrelated headers
           for suite in $UBUNTU_SUITES; do
-            echo "deb http://archive.ubuntu.com/ubuntu $suite main universe"
-          done | sudo tee /etc/apt/sources.list.d/ubuntu-kernels.list
-          sudo apt-get update
-          # only download: installing would drag the newer suite's libraries
-          # into this older runner
-          sudo apt-get download "linux-headers-${K}:arm64"
-          sudo apt-get download "${COMMON}" || sudo apt-get download "${COMMON}:arm64"
-          sudo chown -R "$USER" /tmp/debs
+            curl -fsSL "http://archive.ubuntu.com/ubuntu/dists/$suite/main/binary-arm64/Packages.gz" \
+              | gunzip > "/tmp/idx-ubuntu-$suite" || rm -f "/tmp/idx-ubuntu-$suite"
+          done
+          for pkg in "linux-headers-${K}" "linux-headers-${BASE}"; do
+            file=$(cat /tmp/idx-ubuntu-* 2>/dev/null \
+              | awk -v p="$pkg" '/^Package: /{cur=$2} cur==p && /^Filename: /{print $2; exit}')
+            if [ -z "$file" ]; then
+              echo "package $pkg not found in $UBUNTU_SUITES" >&2
+              exit 1
+            fi
+            curl -fsSL -o "$(basename "$file")" "http://archive.ubuntu.com/ubuntu/$file"
+          done
+          ls -l
           for d in *.deb; do dpkg -x "$d" /tmp/hdr; done
           test -d "/tmp/hdr/usr/src/linux-headers-${K}"
-          test -d "/tmp/hdr/usr/src/${COMMON}"
+          test -d "/tmp/hdr/usr/src/linux-headers-${BASE}"
           sudo mkdir -p /usr/src
           sudo ln -sfn "/tmp/hdr/usr/src/linux-headers-${K}" "/usr/src/linux-headers-${K}"
-          sudo ln -sfn "/tmp/hdr/usr/src/${COMMON}" "/usr/src/${COMMON}"
+          sudo ln -sfn "/tmp/hdr/usr/src/linux-headers-${BASE}" "/usr/src/linux-headers-${BASE}"
           echo "headers ready (ubuntu)"
 
       - name: Build module
