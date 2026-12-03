@@ -230,10 +230,11 @@ configure_labwc
 # the driver only works after a reboot, so the calibration is offered by the
 # autostart helper on the first desktop login (it stops once a matrix exists)
 
-# X11-only desktops (Kali and friends) need the fbdev driver: the modesetting
-# driver flips without damage and the panel would freeze on the first frame.
-if [ -d /etc/X11 ] && [ -d /usr/share/xsessions ] && \
-   [ ! -d /usr/share/wayland-sessions ]; then
+# Any desktop that offers an X11 session can be logged into it (Kali ships
+# both), and the modesetting driver flips without damage there: the panel
+# would freeze on the first frame. Install the fbdev device for the panel
+# whenever X11 sessions exist.
+if [ -d /etc/X11 ] && [ -d /usr/share/xsessions ]; then
     FB=$(grep -l sunfounder /sys/class/graphics/fb*/name 2>/dev/null | head -1 |
          sed 's#/sys/class/graphics/\(fb[0-9]*\)/name#/dev/\1#')
     if [ -z "$FB" ]; then
