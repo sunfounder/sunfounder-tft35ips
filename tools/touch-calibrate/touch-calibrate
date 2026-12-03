@@ -150,7 +150,23 @@ button.primary { background-color: #ffc53d; color: #1a1200;
         # taps the user cannot see
         self._reading = False
         self.connect("map-event", self.on_mapped)
+        # the desktop panel appears a few seconds after login and can push the
+        # window down; a calibration recorded from a shifted window would then
+        # be off by exactly that much, so keep the window fullscreen
+        self.connect("window-state-event", self.on_window_state)
+        self._fullscreen_retries = 0
         GLib.timeout_add(1000, self.heartbeat)
+
+    def on_window_state(self, widget, event):
+        if not event.changed_mask & Gdk.WindowState.FULLSCREEN:
+            return False
+        if event.new_window_state & Gdk.WindowState.FULLSCREEN:
+            self._fullscreen_retries = 0
+            return False
+        if self._fullscreen_retries < 8:
+            self._fullscreen_retries += 1
+            GLib.timeout_add(500, self._enter_fullscreen)
+        return False
 
     def _enter_fullscreen(self):
         # the labwc setup makes the window fullscreen with a window rule, and a
