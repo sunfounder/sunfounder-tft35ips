@@ -101,6 +101,51 @@ def wayland_env():
     return None, None, None
 
 
+def x11_env():
+    """The active X11 desktop, for Kali and other fbdev setups.
+
+    Returns (user, display, xauthority) or(None, None, None)."""
+    state = run(["systemctl", "show", "display-manager",
+                 "--property=ActiveState", "--value"])
+    if not state or state.stdout.strip() != "active":
+        return None, None, None
+    try:
+        out = run(["loginctl", "list-sessions", "--no-legend"]).stdout
+    except AttributeError:
+        return None, None, None
+    for line in (out or "").splitlines():
+        parts = line.split()
+        # id uid user seat tty ...  (uid and user are fields 2 and 3)
+        if len(parts) < 3:
+            continue
+        try:
+            user = pwd.getpwuid(int(parts[1])).pw_name
+        except (KeyError, ValueError):
+            continue
+        if user in ("lightdm", "root"):
+            continue
+        for auth in ("/var/run/lightdm/root/:0", "/home/%s/.Xauthority" % user):
+            if os.path.exists(auth):
+                return user, ":0", auth
+        return user, ":0", None
+    return None, None, None
+
+
+def session_env():
+    """(user, env list) for the running desktop, Wayland or X11."""
+    user, runtime, display = wayland_env()
+    if user:
+        return user, ["XDG_RUNTIME_DIR=" + runtime,
+                      "WAYLAND_DISPLAY=" + display] + xwayland_env(runtime)
+    user, display, auth = x11_env()
+    if user:
+        env = ["DISPLAY=" + display]
+        if auth:
+            env.append("XAUTHORITY=" + auth)
+        return user, env
+    return None, []
+
+
 def xwayland_env(runtime):
     """Extra env so the calibration window can place itself on the panel.
 
@@ -333,18 +378,15 @@ def cmd_cali_test(args=None):
     if not os.path.isfile(CALIBRATE_BIN):
         say("touch-calibrate not installed; run the installer first")
         return 1
-    user, runtime, display = wayland_env()
+    user, env = session_env()
     if not user:
-        say("no Wayland session found (run this on the desktop)")
+        say("no desktop session found (run this on the desktop)")
         return 1
     if not os.path.isfile("/etc/udev/rules.d/99-ads7846-calibration.rules"):
         say("touch is not calibrated yet; run: sf-tft calibrate")
         return 1
-    os.execvp("runuser", ["runuser", "-u", user, "--", "env",
-                          "XDG_RUNTIME_DIR=" + runtime,
-                          "WAYLAND_DISPLAY=" + display]
-              + xwayland_env(runtime)
-              + [CALIBRATE_BIN, "--test"])
+    os.execvp("runuser", ["runuser", "-u", user, "--", "env"]
+              + env + [CALIBRATE_BIN, "--test"])
 
 
 TOUCHSCREEN_SCHEMA = "org.gnome.desktop.peripherals.touchscreen"
@@ -539,17 +581,13 @@ def cmd_calibrate(args=None):
     if not os.path.isfile(CALIBRATE_BIN):
         say("touch-calibrate not installed; run the installer first")
         return 1
-    user, runtime, display = wayland_env()
+    user, env = session_env()
     if not user:
-        say("no Wayland session found (run this on the desktop)")
+        say("no desktop session found (run this on the desktop)")
         return 1
     if ensure_labwc_window_rule(user):
         say("added the calibration window rule; restart the session to apply it")
-    os.execvp("runuser", ["runuser", "-u", user, "--", "env",
-                          "XDG_RUNTIME_DIR=" + runtime,
-                          "WAYLAND_DISPLAY=" + display]
-              + xwayland_env(runtime)
-              + [CALIBRATE_BIN])
+    os.execvp("runuser", ["runuser", "-u", user, "--", "env"] + env + [CALIBRATE_BIN])
 
 
 def cmd_uninstall(args=None):
