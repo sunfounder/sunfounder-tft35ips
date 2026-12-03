@@ -249,6 +249,14 @@ Section "Device"
     Option     "fbdev" "$FB"
 EndSection
 EOF
+    # the index above is only right for this boot: resolve it again on every
+    # start, otherwise X dies with "no screens found" once the GPU creates a
+    # framebuffer first (a rotation change is enough to flip the numbering)
+    install -m 755 "$SRC/tools/sf-tft-x11-fb" /usr/local/sbin/sf-tft-x11-fb
+    install -m 644 "$SRC/tools/sunfounder-tft-x11fb.service" \
+        /etc/systemd/system/sunfounder-tft-x11fb.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable sunfounder-tft-x11fb.service >/dev/null 2>&1 || true
     ok "X11 fallback installed (fbdev $FB, single display)"
 fi
 ok "sf-tft and touch-calibrate installed"

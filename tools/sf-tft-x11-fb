@@ -1,0 +1,19 @@
+#!/bin/sh
+# Point the X fbdev driver at the panel's framebuffer.
+#
+# The index is not stable: when the GPU has already created a framebuffer the
+# panel lands on /dev/fb1, and without one it is /dev/fb0. Writing the index at
+# install time therefore breaks as soon as the display layout changes (for
+# example after enabling a rotation), and X then dies with "no screens found".
+cfg=/etc/X11/xorg.conf.d/20-sunfounder-tft-x11.conf
+[ -f "$cfg" ] || exit 0
+for name in /sys/class/graphics/fb*/name; do
+    case "$(cat "$name" 2>/dev/null)" in
+        sunfounder-tft*)
+            idx=$(basename "$(dirname "$name")")
+            sed -i "s#Option     \"fbdev\" \".*\"#Option     \"fbdev\" \"/dev/$idx\"#" "$cfg"
+            exit 0
+            ;;
+    esac
+done
+exit 0

@@ -1,0 +1,12 @@
+[Unit]
+Description=Point the X fbdev driver at the SunFounder panel framebuffer
+DefaultDependencies=no
+After=systemd-udev-settle.service local-fs.target
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sf-tft-x11-fb
+
+[Install]
+WantedBy=display-manager.service
