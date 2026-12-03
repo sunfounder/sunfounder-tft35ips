@@ -184,6 +184,9 @@ ok "overlay installed in $OVERLAY_DIR"
 
 log "4/4 Install tools and enable the overlay"
 install -m 755 "$SRC/tools/sf-tft" /usr/local/bin/sf-tft
+# Kali's sudoers secure_path does not include /usr/local/bin, so "sudo sf-tft"
+# would not be found there; link it into a directory sudo does search
+ln -sf /usr/local/bin/sf-tft /usr/sbin/sf-tft
 install -m 755 "$SRC/tools/touch-calibrate/touch-calibrate" /usr/local/bin/touch-calibrate
 install -m 755 "$SRC/tools/touch-calibrate/apply-touch-calibration" /usr/local/sbin/apply-touch-calibration
 printf '%s ALL=(root) NOPASSWD: /usr/local/sbin/apply-touch-calibration\n' "$USER_NAME" \
