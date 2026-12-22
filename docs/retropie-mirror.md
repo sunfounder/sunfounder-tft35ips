@@ -115,49 +115,72 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
 - For the same reason the presence of the TFT cannot be auto-detected:
   the overlay binds regardless. HDMI mode selection must be explicit (R7).
 
-## 6. Current status (2026-12-22)
+## 6. Current status (2026-12-22, after packaging)
 
 - Driver builds and runs on 5.10.103-v7l+ armv7l; card2-SPI-1 connected,
-  480x320. Colour-bar test via libdrm SetCrtc confirmed on the physical panel
+  480x320. Colour bars via direct libdrm `SetCrtc` were confirmed on the panel
   (colours and orientation correct).
-- Mirror prototype works: HDMI (480x320) picture appears on the TFT, verified
-  by the user.
-- Branch `feat/kernel-5.10-retropie` (PR #72): legacy build support, the
-  `spi_bus_lock` fix and no-fbdev legacy probe.
-- Still scratch on the test machine, not packaged yet:
-  - `/tmp/mirror` binary + source in the workbench scratch area;
-  - `/boot/config.txt`: appended `hdmi_cvt` block and
-    `dtoverlay=sunfounder-tft35ips,speed=40000000`;
-  - module installed by hand in `/lib/modules/5.10.103-v7l+/updates/`;
-  - the mirror is started by hand (lost on reboot).
+- Mirror is now in the repository:
+  - `tools/sf-tft-mirror.c` -> `/usr/local/bin/sf-tft-mirror` (finds the
+    `card*-SPI-1` DRM card itself, so the card number may change);
+  - `tools/sunfounder-tft35ips-mirror.service` ->
+    `/etc/systemd/system/sunfounder-tft35ips-mirror.service`, **disabled by
+    default**;
+  - `sf-tft mirror on|off|status` adds/removes the marked `hdmi_cvt` block in
+    `config.txt` (first backup: `config.txt.bak-tft35ips-mirror`) and
+    enables/disables the service. `sf-tft uninstall` removes the block,
+    disables the service and deletes the binary and unit as well.
+- Verified on the Pi 4 RetroPie:
+  - `sudo sf-tft mirror on` + reboot -> HDMI reports 480x320, the mirror
+    service is active, `sf-tft-mirror` auto-starts and drives the panel; the
+    user confirmed the mirrored picture and colours;
+  - `sudo sf-tft mirror off` + reboot -> block removed, service disabled and
+    not running, HDMI back to its native 3840x2160 (34 modes);
+  - turned back on afterwards (current state: mirror on).
+- Performance at 125 MHz SPI (480x320): static loop ~46.5 fps (snapshot+read
+  4.9 ms, convert+diff 12.2 ms, damage none -> no SPI, sleep 4.1 ms).
+  Full-screen change: `drmModeDirtyFB` ~58 ms -> about 14 fps ceiling; the
+  damage-only update scales with the changed area.
+- Colour bug found during bring-up: the first prototype read the dispmanx
+  `VC_IMAGE_RGBA32` snapshot as B,G,R,A (taking B from byte 2). Red joystick
+  became blue (R/B swapped). Byte order is R,G,B,A; fixed in
+  `tools/sf-tft-mirror.c`. This was a prototype bug, not a driver or SPI speed
+  issue (colour bars had always been right).
+- Driver branch `feat/kernel-5.10-retropie` (PR #72): legacy build support,
+  the `spi_bus_lock` fix, the no-fbdev legacy probe, AGENTS.md and this spec.
+  Still open, not merged.
+
+### Still open
+
+- `install.sh` end-to-end on a clean RetroPie: the first run failed in the
+  DKMS step before the driver fix (the DKMS build should now compile; needs a
+  re-test on the target). The mirror is only built when gcc, libdrm headers
+  (`libdrm-dev`) and `/opt/vc` are present; the test machine had them.
+- Touch: ADS7846 is present as `/dev/input/event0`, but RetroPie/ES does not
+  map it to the UI and `touch-calibrate` needs X11/Wayland. Not addressed yet.
+- Real game (RetroArch) under mirror mode: only the EmulationStation UI has
+  been tested.
+- Extended display (R2 preferred variant): needs a compositor able to drive
+  two DRM devices on this 32-bit buster image; not attempted.
+- Product specification sheet / docs mention of RetroPie.
 
 ## 7. Next steps
 
-1. Restore the SPI clock to the normal 125 MHz and re-measure; profile the
-   mirror loop (snapshot / convert / DirtyFB / SPI), then optimise (double
-   buffering, only deliver changed frames, cheaper colour conversion).
-2. Move the mirror into the repo as a supported tool/service:
-   - explicit manual mode switch (e.g. `sf-tft mirror on|off` / install-time
-     option) that applies and reverts the HDMI custom-mode block and starts or
-     stops the service;
-   - default stays HDMI-only at the display's native mode; mirror mode is the
-     opt-in dual-display mode at 480x320;
-   - `sf-tft uninstall` removes everything and restores the backups.
-3. Extend kernel support: build/DKMS path for 5.10 armv7l in the installer/CI
-   if RetroPie is to be a supported target.
-4. Extended display (R2 preferred variant): requires a compositor able to
-   drive two DRM devices (or equivalent) on this 32-bit buster image; not
-   attempted yet, the mirror fallback is the committed deliverable.
-5. Documentation: RetroPie section in the repo README and in the product
-   specification sheet.
+1. Re-test `sudo bash install.sh` on a fresh RetroPie Pi 4 and verify the
+   mirror binary + service are installed (not enabled).
+2. Touch calibration / mapping for RetroPie.
+3. Launch a game (RetroArch) in mirror mode, confirm the snapshot captures it
+   and measure.
+4. Performance: cheaper conversion, double buffering, idle throttling.
+5. Extended display research.
+6. PR review/merge, version bump, specification sheet update.
 
 ## 8. Acceptance checklist for the mirror fallback
 
-- [ ] Fresh RetroPie Pi 4: install creates the overlay line only; HDMI runs
-      at its native mode until the user turns mirror mode on.
-- [ ] Mirror mode on: RetroPie renders at 480x320; HDMI and TFT both show the
-      same picture; TFT content is 1:1 480x320.
-- [ ] Mirror mode off / uninstall: `/boot/config.txt` is back to its original
-      content; HDMI shows the native mode; no leftover service or module.
-- [ ] HDMI remains a working debug path in all states.
+- [x] Mirror mode on (manual): HDMI + TFT show the same 480x320 picture; TFT
+      1:1; colours correct; service auto-starts after reboot.
+- [x] Mirror mode off: config block removed, service disabled, HDMI native
+      3840x2160 again after reboot; HDMI remains the debug path.
+- [ ] Fresh install through `install.sh` on RetroPie (see open item 1).
+- [ ] `sudo sf-tft uninstall` end-to-end on RetroPie (code added, not run).
 - [ ] No regression on the already supported kernels/distros.

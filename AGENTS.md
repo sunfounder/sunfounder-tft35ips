@@ -16,7 +16,7 @@ touch) on Raspberry Pi 4 / 5 and compatible boards.
 | `driver/sunfounder-tft35ips-7x.c` | kernel >= 7.x variant |
 | `driver/sunfounder-tft35ips-overlay.dts` | device-tree overlay; `rotate=` is passed as an integer property (`"rotation:0"`) |
 | `install.sh` | installer: prebuilt module or DKMS, overlay, tools, boot/desktop integration |
-| `tools/` | `sf-tft` CLI, `touch-calibrate`, helper scripts and systemd/desktop files |
+| `tools/` | `sf-tft` CLI, `touch-calibrate`, `sf-tft-mirror.c` (RetroPie mirror daemon), its `.service` unit, helper scripts and desktop files |
 | `.github/workflows/` | kernel-module CI (prebuilt per kernel + DKMS deb) |
 | `docs/retropie-mirror.md` | requirements + design notes for RetroPie dual display (HDMI + 3.5") |
 
@@ -82,3 +82,8 @@ touch) on Raspberry Pi 4 / 5 and compatible boards.
   (1:1 on the TFT); HDMI may show that same 480x320 picture (low resolution).
 - Keep HDMI usable as the debug path; a broken small-screen setup must not
   lock the operator out.
+- Dual display is manual and opt-in: `sudo sf-tft mirror on` writes the marked
+  480x320 HDMI block and enables `sunfounder-tft35ips-mirror.service` (reboot
+  to apply); `sudo sf-tft mirror off` removes the block and disables the
+  service. The installer installs the mirror binary/unit but does not enable
+  them. The panel's presence cannot be auto-detected.
