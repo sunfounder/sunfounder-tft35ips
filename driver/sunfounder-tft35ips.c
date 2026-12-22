@@ -197,11 +197,15 @@ static int waveshare_command(struct mipi_dbi *mipi, u8 *cmd, u8 *par,
 	 * before being transferred as 8-bit on the big endian SPI bus.
 	 */
 	buf[0] = cpu_to_be16(*cmd);
+#ifndef SF_TFT_LEGACY
 	spi_bus_lock(spi->controller);
+#endif
 	gpiod_set_value_cansleep(mipi->dc, 0);
 	speed_hz = mipi_dbi_spi_cmd_max_speed(spi, 2);
 	ret = mipi_dbi_spi_transfer(spi, speed_hz, 8, buf, 2);
+#ifndef SF_TFT_LEGACY
 	spi_bus_unlock(spi->controller);
+#endif
 	if (ret || !num)
 		goto free;
 
@@ -219,11 +223,15 @@ static int waveshare_command(struct mipi_dbi *mipi, u8 *cmd, u8 *par,
 	if (*cmd == MIPI_DCS_WRITE_MEMORY_START && !mipi->swap_bytes)
 		bpw = 16;
 
+#ifndef SF_TFT_LEGACY
 	spi_bus_lock(spi->controller);
+#endif
 	gpiod_set_value_cansleep(mipi->dc, 1);
 	speed_hz = mipi_dbi_spi_cmd_max_speed(spi, num);
 	ret = mipi_dbi_spi_transfer(spi, speed_hz, bpw, data, num);
+#ifndef SF_TFT_LEGACY
 	spi_bus_unlock(spi->controller);
+#endif
  free:
 	kfree(buf);
 
@@ -596,7 +604,7 @@ static int sunfounder_tft35ips_probe(struct spi_device *spi)
 	drm_client_setup_with_fourcc(drm, DRM_FORMAT_RGB565);
 #elif defined(SF_TFT_FBDEV_DMA)
 	drm_fbdev_dma_setup(drm, 0);
-#else
+#elif !defined(SF_TFT_LEGACY)
 	drm_fbdev_generic_setup(drm, 16);
 #endif
 
