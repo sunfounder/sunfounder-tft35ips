@@ -16,6 +16,26 @@
 #include <video/mipi_display.h>
 
 #include <linux/version.h>
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 1, 0)
+/*
+ * Older kernels (the RetroPie / Raspbian 10 image ships 5.10): the GEM helpers
+ * were still drm_gem_cma_*, the fbdev header was drm_fb_helper.h and the
+ * simple-pipe macro did not exist yet.
+ */
+#define SF_TFT_LEGACY
+#include <drm/drm_fb_helper.h>
+#include <drm/drm_gem_cma_helper.h>
+#include <drm/drm_gem_framebuffer_helper.h>
+#include <drm/drm_atomic_helper.h>
+#include <drm/drm_damage_helper.h>
+#include <drm/drm_drv.h>
+#include <drm/drm_format_helper.h>
+#include <drm/drm_framebuffer.h>
+#include <drm/drm_managed.h>
+#include <drm/drm_edid.h>
+#include <drm/drm_mipi_dbi.h>
+#include <drm/drm_modeset_helper.h>
+#else
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_damage_helper.h>
 #include <drm/drm_drv.h>
@@ -44,6 +64,8 @@
 #include <drm/drm_edid.h>
 #include <drm/drm_mipi_dbi.h>
 #include <drm/drm_modeset_helper.h>
+
+#endif
 
 #define ILI9486_ITFCTR1         0xb0
 #define ILI9486_PWCTRL1         0xc2
@@ -429,9 +451,16 @@ static void waveshare_update(struct drm_simple_display_pipe *pipe,
 #endif /* LINUX_VERSION_CODE >= 6.11 */
 
 static const struct drm_simple_display_pipe_funcs waveshare_pipe_funcs = {
+#ifdef SF_TFT_LEGACY
+	.enable = waveshare_enable,
+	.disable = mipi_dbi_pipe_disable,
+	.update = mipi_dbi_pipe_update,
+	.prepare_fb = drm_gem_fb_simple_display_pipe_prepare_fb,
+#else
 	DRM_MIPI_DBI_SIMPLE_DISPLAY_PIPE_FUNCS(waveshare_enable),
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 11, 0)
 	.update = waveshare_update,
+#endif
 #endif
 };
 
@@ -449,7 +478,11 @@ static const struct drm_display_mode waveshare_mode = {
 	.height_mm = 49,
 };
 
+#ifdef SF_TFT_LEGACY
+DEFINE_DRM_GEM_CMA_FOPS(sunfounder_tft35ips_fops);
+#else
 DEFINE_DRM_GEM_DMA_FOPS(sunfounder_tft35ips_fops);
+#endif
 
 #ifdef DRIVER_PRIME
 #define SF_TFT_DRIVER_PRIME	DRIVER_PRIME |
@@ -463,15 +496,23 @@ DEFINE_DRM_GEM_DMA_FOPS(sunfounder_tft35ips_fops);
 #define SF_TFT_FBDEV_FEATURE
 #endif
 
+#ifdef SF_TFT_LEGACY
+static struct drm_driver sunfounder_tft35ips_driver = {
+#else
 static const struct drm_driver sunfounder_tft35ips_driver = {
+#endif
 	.driver_features	= SF_TFT_DRIVER_PRIME DRIVER_GEM | DRIVER_MODESET |
 				  DRIVER_ATOMIC SF_TFT_FBDEV_FEATURE,
 	.fops			= &sunfounder_tft35ips_fops,
+#ifdef SF_TFT_LEGACY
+	DRM_GEM_CMA_DRIVER_OPS_VMAP,
+#else
 	DRM_GEM_DMA_DRIVER_OPS_VMAP,
 #if defined(DRM_FBDEV_DMA_DRIVER_OPS)
 	DRM_FBDEV_DMA_DRIVER_OPS,
 #else
 	.dumb_create		= drm_gem_dma_dumb_create,
+#endif
 #endif
 	.debugfs_init		= mipi_dbi_debugfs_init,
 	.name			= "sunfounder-tft35ips",
@@ -562,6 +603,16 @@ static int sunfounder_tft35ips_probe(struct spi_device *spi)
 	return 0;
 }
 
+#ifdef SF_TFT_LEGACY
+static int sunfounder_tft35ips_remove(struct spi_device *spi)
+{
+	struct drm_device *drm = spi_get_drvdata(spi);
+
+	drm_dev_unplug(drm);
+	drm_atomic_helper_shutdown(drm);
+	return 0;
+}
+#else
 static void sunfounder_tft35ips_remove(struct spi_device *spi)
 {
 	struct drm_device *drm = spi_get_drvdata(spi);
@@ -569,6 +620,7 @@ static void sunfounder_tft35ips_remove(struct spi_device *spi)
 	drm_dev_unplug(drm);
 	drm_atomic_helper_shutdown(drm);
 }
+#endif
 
 static void sunfounder_tft35ips_shutdown(struct spi_device *spi)
 {
