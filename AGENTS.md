@@ -80,6 +80,10 @@ touch) on Raspberry Pi 4 / 5 and compatible boards.
   display.
 - The smallest screen is the baseline: the session is rendered at **480x320**
   (1:1 on the TFT); HDMI may show that same 480x320 picture (low resolution).
+- **The TFT must not depend on HDMI being present (R8):** with no HDMI cable /
+  monitor (or a monitor not detected at boot) the 3.5" panel must still light
+  up with visible content and stay usable on its own. `hdmi_force_hotplug=1`
+  is only a mitigation for late-waking monitors, not a substitute for this.
 - Keep HDMI usable as the debug path; a broken small-screen setup must not
   lock the operator out.
 - Dual display is manual and opt-in: `sudo sf-tft mirror on` writes the marked

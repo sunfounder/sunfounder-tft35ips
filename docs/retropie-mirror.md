@@ -21,6 +21,21 @@ HDMI on the same Raspberry Pi.
 | R5 | HDMI stays usable for debugging. If the TFT or its setup breaks, the operator must still be able to recover (HDMI picture and/or SSH). | must |
 | R6 | Do not regress the existing supported systems: Raspberry Pi OS Bullseye/Bookworm/Trixie, Debian 64-bit, Kali X11, Ubuntu raspi 7.3 kernels. HDMI-only use must remain possible. | must |
 | R7 | Switching between "HDMI only" and "dual display (mirror)" is an explicit user action; the TFT's presence cannot be auto-detected (see §5). | should |
+| R8 | **The TFT must not depend on HDMI being present.** With no HDMI cable / monitor (or a monitor that is not detected at boot), the 3.5" panel must still light up with visible content — not stay dark — and must remain usable as a display on its own. | must |
+| R9 | HDMI hotplug must not break the panel: unplugging/reconnecting HDMI while running must not leave the panel dark or the mirror stuck in a restart loop. | should |
+
+### Notes on R8 — no HDMI
+
+- `hdmi_force_hotplug=1` (in the mirror block) only makes the Pi *pretend*
+  HDMI is there so the 480x320 mode and ES come up; it is a mitigation for
+  late-waking monitors, **not** a solution for R8.
+- Acceptable minimum: with no HDMI display the panel shows a readable
+  fallback screen (e.g. "HDMI not detected" + recovery hint), instead of
+  staying dark or the service crash-looping.
+- Target: the panel works standalone — RetroPie renders on the panel's own
+  DRM card at 480x320 (ES/RetroArch on card2) with no HDMI at all.
+- The fallback must not depend on system-config edits beyond the mirror-mode
+  block (R4), and must recover automatically when HDMI comes back (R9).
 
 ### Notes on R4 — what "do not change system configuration" means here
 
@@ -167,6 +182,12 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
 
 ## 7. Next steps
 
+0. **R8 no-HDMI fallback (next to implement):** when no HDMI connector /
+   display exists, sf-tft-mirror must not exit silently in a restart loop and
+   the panel must still light with visible content — first a readable
+   "HDMI not detected" fallback screen drawn directly on the panel's DRM card,
+   then the standalone path (RetroPie rendering on the panel's own card).
+   Also handle HDMI hotplug (R9) without leaving the panel dark.
 1. Re-test `sudo bash install.sh` on a fresh RetroPie Pi 4 and verify the
    mirror binary + service are installed (not enabled).
 2. Touch calibration / mapping for RetroPie.
@@ -182,6 +203,10 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
       1:1; colours correct; service auto-starts after reboot.
 - [x] Mirror mode off: config block removed, service disabled, HDMI native
       3840x2160 again after reboot; HDMI remains the debug path.
+- [ ] R8: cold boot with HDMI unplugged / not detected -> the 3.5" panel still
+      lights with visible content and stays usable on its own.
+- [ ] R9: unplug / replug HDMI while running -> panel recovers, no dark screen
+      or restart loop.
 - [ ] Fresh install through `install.sh` on RetroPie (see open item 1).
 - [ ] `sudo sf-tft uninstall` end-to-end on RetroPie (code added, not run).
 - [ ] No regression on the already supported kernels/distros.
