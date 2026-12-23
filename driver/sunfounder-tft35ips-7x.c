@@ -157,7 +157,7 @@ static int sf_tft_panel_init(struct mipi_dbi_dev *dbidev)
 	msleep(120);
 
 	if (g_panel_ili9486) {
-		/* 3.5inch RPi Display (non-IPS, ILI9486): init from the old
+		/* MHS-3.5inch Display (non-IPS, ILI9486): init from the old
 		 * SunFounder mhs35 overlay.  No INVON on this panel. */
 		mipi_dbi_command(dbi, 0xf1, 0x36, 0x04, 0x00, 0x3c, 0x0f, 0x8f);
 		mipi_dbi_command(dbi, 0xf2, 0x18, 0xa3, 0x12, 0x02, 0xb2, 0x12, 0xff, 0x10, 0x00);

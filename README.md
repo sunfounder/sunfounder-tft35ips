@@ -85,7 +85,7 @@ register reads), so the installer asks, or you pass the choice:
 | Panel | Controller | Answer / flag |
 | --- | --- | --- |
 | MHS-3.5inch Display-IPS (default) | ST7796S | `1` / `--panel ips` |
-| 3.5inch RPi Display (non-IPS) | ILI9486 | `2` / `--panel non-ips` |
+| MHS-3.5inch Display (non-IPS) | ILI9486 | `2` / `--panel non-ips` |
 
 Non-interactive install with the choice on the command line:
 

@@ -271,7 +271,7 @@ static void waveshare_enable(struct drm_simple_display_pipe *pipe,
 
 	if (g_panel_ili9486) {
 		/*
-		 * 3.5inch RPi Display (non-IPS, ILI9486): same init sequence as
+		 * MHS-3.5inch Display (non-IPS, ILI9486): same init sequence as
 		 * the old SunFounder mhs35 overlay (fbtft).  It has no INVON
 		 * (the ST7796S IPS panel's sequence inverts a non-IPS panel).
 		 */

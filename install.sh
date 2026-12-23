@@ -23,7 +23,7 @@
 #
 # Panel selection (the two panels cannot be told apart in software):
 #   --panel ips       MHS-3.5inch Display-IPS   (ST7796S, default)
-#   --panel non-ips   3.5inch RPi Display      (ILI9486, non-IPS)
+#   --panel non-ips   MHS-3.5inch Display      (ILI9486, non-IPS)
 #   e.g. curl -sSL .../install.sh | sudo bash -s -- --panel non-ips
 
 set -e
@@ -84,16 +84,16 @@ done
 normalize_panel() {
     case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in
         ips|mhs35ips|mhs-3.5inch-display-ips|st7796|st7796s) printf 'ips' ;;
-        non-ips|nonips|non_ips|rpi|rpi-display|3.5inch-rpi-display|ili9486) printf 'non-ips' ;;
+        non-ips|nonips|non_ips|mhs-3.5inch-display|ili9486) printf 'non-ips' ;;
         *) return 1 ;;
     esac
 }
 if [ -z "$PANEL" ]; then
     if [ -r /dev/tty ] && [ -w /dev/tty ] && [ -z "${TFT35IPS_NO_PROMPT:-}" ]; then
-        printf '\nWhich 3.5" display do you have?\n  1) MHS-3.5inch Display-IPS  (IPS, ST7796S)   [default]\n  2) 3.5inch RPi Display      (non-IPS, ILI9486)\nSelect [1/2]: ' > /dev/tty
+        printf '\nWhich 3.5" display do you have?\n  1) MHS-3.5inch Display-IPS  (IPS, ST7796S)   [default]\n  2) MHS-3.5inch Display      (non-IPS, ILI9486)\nSelect [1/2]: ' > /dev/tty
         read -r _ans < /dev/tty || _ans=1
         case "$_ans" in
-            2|non-ips|nonips|non_ips|rpi) PANEL=non-ips ;;
+            2|non-ips|nonips|non_ips|ili9486) PANEL=non-ips ;;
             *) PANEL=ips ;;
         esac
     else
@@ -103,7 +103,7 @@ fi
 _PANEL_NORM="$(normalize_panel "$PANEL")" || die "unknown panel '$PANEL' (use ips or non-ips)"
 PANEL="$_PANEL_NORM"
 if [ "$PANEL" = "non-ips" ]; then
-    PANEL_NAME="3.5inch RPi Display (non-IPS, ILI9486)"
+    PANEL_NAME="MHS-3.5inch Display (non-IPS, ILI9486)"
     OVERLAY_LINE="dtoverlay=sunfounder-tft35ips,panel_type=1"
 else
     PANEL_NAME="MHS-3.5inch Display-IPS (ST7796S)"

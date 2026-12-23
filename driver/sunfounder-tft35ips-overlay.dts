@@ -57,7 +57,7 @@
                                 bgr;
                                 color_invert;
 				/* 0 = MHS-3.5inch Display-IPS (ST7796S, default)
-				 * 1 = 3.5inch RPi Display (non-IPS, ILI9486)
+				 * 1 = MHS-3.5inch Display (non-IPS, ILI9486)
 				 * software cannot tell them apart: chosen at install */
 				panel_type = <0>;
 				reset-gpios = <&gpio 25 0>; // GPIO_ACTIVE_HIGH
