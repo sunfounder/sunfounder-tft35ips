@@ -71,12 +71,13 @@ static int hdmi_connected(void)
 {
     DIR *d = opendir("/sys/class/drm");
     struct dirent *de;
-    int found = 0;
+    int found = 0, saw_hdmi = 0;
     if (!d)
         return 1; /* cannot tell; let the display query decide */
     while ((de = readdir(d))) {
         if (!strstr(de->d_name, "HDMI"))
             continue;
+        saw_hdmi = 1;
         char path[PATH_MAX];
         snprintf(path, sizeof(path), "/sys/class/drm/%s/status", de->d_name);
         FILE *f = fopen(path, "r");
@@ -90,6 +91,10 @@ static int hdmi_connected(void)
             break;
     }
     closedir(d);
+    if (!saw_hdmi)
+        return 1; /* no DRM HDMI connector (Pi 3 RetroPie uses the legacy
+                   * dispmanx stack, vc4 KMS is pi4-only): let the dispmanx
+                   * display query decide instead */
     return found;
 }
 
