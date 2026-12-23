@@ -32,6 +32,7 @@
 #include <dirent.h>
 #include <limits.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include "bcm_host.h"
@@ -122,6 +123,16 @@ int main(void)
     }
     int fd = open(card, O_RDWR | O_CLOEXEC);
     if (fd < 0) { perror("open DRM card"); return 1; }
+    /*
+     * RetroArch's KMS context enumerates /dev/dri and picks the first card
+     * that has a connected connector - this one (480x320).  It then hands
+     * our fd to Mesa, which tries to load a DRI driver named after our
+     * driver and crashes.  This daemon runs as root: make the node root-only
+     * so other user-space KMS clients skip it.  (The mode is reset to the
+     * udev default on reboot; the service re-applies it when it starts.)
+     */
+    if (fchmod(fd, 0600) != 0)
+        fprintf(stderr, "sf-tft-mirror: warning: could not restrict %s: %s\n", card, strerror(errno));
     drmModeRes *res = drmModeGetResources(fd);
     if (!res) { perror("DRM resources"); return 1; }
     drmModeConnector *conn = NULL;
