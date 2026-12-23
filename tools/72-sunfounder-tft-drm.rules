@@ -1,0 +1,8 @@
+# SunFounder TFT 3.5" panel (RetroPie).
+#
+# Keep the panel's own DRM card away from user-space KMS clients.  RetroArch
+# 1.10's KMS context enumerates /dev/dri and picks this 480x320 card; Mesa
+# then tries to load a DRI driver named "sunfounder-tft35ips", fails, and
+# RetroArch segfaults.  Only the root sf-tft-mirror daemon needs this card.
+# uaccess is removed so logind does not re-grant the seat user access.
+SUBSYSTEM=="drm", KERNEL=="card*", SUBSYSTEMS=="spi", DRIVERS=="sunfounder-tft35ips", TAG-="uaccess", MODE="0600", GROUP="root"

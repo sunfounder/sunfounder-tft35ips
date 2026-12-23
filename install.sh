@@ -216,6 +216,15 @@ if command -v gcc >/dev/null 2>&1 && [ -f /usr/include/libdrm/xf86drm.h ] && [ -
 else
     warn "mirror build deps missing (gcc / libdrm-dev / VC4 userland); dual-display not installed"
 fi
+# RetroPie: RetroArch's KMS context enumerates /dev/dri and would pick the
+# panel's own DRM card (then crash in Mesa). Keep that card root-only for the
+# mirror daemon; on other systems leave the device permissions untouched.
+if [ -d /opt/retropie ] && [ -f "$SRC/tools/72-sunfounder-tft-drm.rules" ]; then
+    install -m 644 "$SRC/tools/72-sunfounder-tft-drm.rules" /etc/udev/rules.d/72-sunfounder-tft-drm.rules
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=drm >/dev/null 2>&1 || true
+    ok "RetroPie: panel DRM card kept root-only for sf-tft-mirror"
+fi
 install -d /usr/share/bash-completion/completions
 install -m 644 "$SRC/tools/sf-tft.bash" /usr/share/bash-completion/completions/sf-tft
 mkdir -p /etc/xdg/autostart

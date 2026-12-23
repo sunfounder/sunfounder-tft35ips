@@ -43,6 +43,16 @@ MIRROR_BLOCK = [
 ]
 MIRROR_UNIT = "sunfounder-tft35ips-mirror.service"
 MIRROR_BIN = "/usr/local/bin/sf-tft-mirror"
+MIRROR_RULES = "/etc/udev/rules.d/72-sunfounder-tft-drm.rules"
+MIRROR_RULES_TEXT = '''# SunFounder TFT 3.5" panel (RetroPie).
+#
+# Keep the panel's own DRM card away from user-space KMS clients.  RetroArch
+# 1.10's KMS context enumerates /dev/dri and picks this 480x320 card; Mesa
+# then tries to load a DRI driver named "sunfounder-tft35ips", fails, and
+# RetroArch segfaults.  Only the root sf-tft-mirror daemon needs this card.
+# uaccess is removed so logind does not re-grant the seat user access.
+SUBSYSTEM=="drm", KERNEL=="card*", SUBSYSTEMS=="spi", DRIVERS=="sunfounder-tft35ips", TAG-="uaccess", MODE="0600", GROUP="root"
+'''
 
 GREEN = "\033[32m"
 YELLOW = "\033[33m"
@@ -646,6 +656,7 @@ def cmd_uninstall(args=None):
     for p in ("/usr/local/bin/sf-tft",
               "/usr/local/bin/sf-tft-mirror",
               "/etc/systemd/system/" + MIRROR_UNIT,
+              MIRROR_RULES,
               "/usr/local/bin/touch-calibrate",
               "/usr/local/bin/sf-tft-x11-mode",
               "/usr/local/bin/sf-tft-calibrate-once",
@@ -776,6 +787,18 @@ def cmd_mirror(args=None):
         if os.path.isdir("/run/systemd/system"):
             run(["systemctl", "daemon-reload"])
             run(["systemctl", "enable", MIRROR_UNIT])
+        # keep the panel DRM card for the root mirror daemon: RetroArch's KMS
+        # context would otherwise pick it and crash in Mesa (see the rule text)
+        try:
+            cur = open(MIRROR_RULES).read() if os.path.exists(MIRROR_RULES) else None
+            if cur != MIRROR_RULES_TEXT:
+                with open(MIRROR_RULES, "w") as rf:
+                    rf.write(MIRROR_RULES_TEXT)
+                say("installed " + MIRROR_RULES)
+        except OSError as e:
+            say("warning: could not write %s: %s" % (MIRROR_RULES, e))
+        run(["udevadm", "control", "--reload-rules"])
+        run(["udevadm", "trigger", "--subsystem-match=drm"])
         say("mirror mode enabled: HDMI 480x320 baseline, panel 480x320.")
         say("Reboot to apply.")
     else:
