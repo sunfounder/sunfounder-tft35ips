@@ -147,7 +147,8 @@ else
                 || true
         fi
         apt-get install -y "/tmp/$DEB_ASSET" || dpkg -i "/tmp/$DEB_ASSET" || apt-get -f install -y
-        if ! ls /lib/modules/$KVER/updates/dkms/sunfounder-tft35ips.ko* >/dev/null 2>&1; then
+        if ! ls /lib/modules/$KVER/updates/dkms/sunfounder-tft35ips.ko* \
+                 /lib/modules/$KVER/updates/sunfounder-tft35ips.ko* >/dev/null 2>&1; then
             die "the DKMS build failed for $KVER.
      Check that the kernel headers are installed and look at the build log:
        sudo apt-get install -y linux-headers-$KVER
