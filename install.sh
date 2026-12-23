@@ -201,7 +201,7 @@ install -m 755 "$SRC/tools/sf-tft-x11-mode" /usr/local/bin/sf-tft-x11-mode
 install -m 755 "$SRC/tools/sf-tft-calibrate-once" /usr/local/bin/sf-tft-calibrate-once
 # RetroPie dual display (mirror) support. Built on the target; the service is
 # installed but NOT enabled: the user opts in with 'sudo sf-tft mirror on'.
-if command -v gcc >/dev/null 2>&1 && [ -f /usr/include/libdrm/xf86drm.h ] && [ -d /opt/vc/include ]; then
+if command -v gcc >/dev/null 2>&1 && { [ -f /usr/include/xf86drm.h ] || [ -f /usr/include/libdrm/xf86drm.h ]; } && [ -d /opt/vc/include ]; then
     if gcc -O2 -I/usr/include/libdrm -I/opt/vc/include \
         -I/opt/vc/include/interface/vmcs_host/linux \
         -o /tmp/sf-tft-mirror "$SRC/tools/sf-tft-mirror.c" \
