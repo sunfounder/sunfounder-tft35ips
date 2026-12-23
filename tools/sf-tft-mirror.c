@@ -29,11 +29,14 @@
 #include <unistd.h>
 #include <errno.h>
 #include <time.h>
+#include <dirent.h>
+#include <limits.h>
 #include <sys/mman.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include "bcm_host.h"
 #include "interface/vmcs_host/vc_dispmanx.h"
+#include "sf-tft-fallback.h"
 
 #define OW 480
 #define OH 320
@@ -59,6 +62,50 @@ static int find_panel_card(char *path, size_t len)
         }
     }
     return -1;
+}
+
+
+/* R8: is an HDMI connector connected right now? */
+static int hdmi_connected(void)
+{
+    DIR *d = opendir("/sys/class/drm");
+    struct dirent *de;
+    int found = 0;
+    if (!d)
+        return 1; /* cannot tell; let the display query decide */
+    while ((de = readdir(d))) {
+        if (!strstr(de->d_name, "HDMI"))
+            continue;
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "/sys/class/drm/%s/status", de->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            continue;
+        char st[32] = { 0 };
+        if (fgets(st, sizeof(st), f) && strncmp(st, "connected", 9) == 0)
+            found = 1;
+        fclose(f);
+        if (found)
+            break;
+    }
+    closedir(d);
+    return found;
+}
+
+/* R8: draw the built-in "HDMI NOT DETECTED" screen into the panel buffer. */
+static void fill_fallback(uint8_t *fb, unsigned pitch)
+{
+    size_t n = sizeof(sf_tft_fallback_rle) / sizeof(sf_tft_fallback_rle[0]);
+    int x = 0, y = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned run = sf_tft_fallback_rle[i] >> 16;
+        uint16_t c = (uint16_t)(sf_tft_fallback_rle[i] & 0xffff);
+        for (unsigned k = 0; k < run; k++) {
+            uint16_t *row = (uint16_t *)(fb + (size_t)y * pitch);
+            row[x] = c;
+            if (++x >= OW) { x = 0; y++; }
+        }
+    }
 }
 
 int main(void)
@@ -110,41 +157,90 @@ int main(void)
 
     bcm_host_init();
     DISPMANX_DISPLAY_HANDLE_T disp = vc_dispmanx_display_open(0);
-    DISPMANX_MODEINFO_T info;
-    if (vc_dispmanx_display_get_info(disp, &info) != 0 || info.width == 0) {
-        fprintf(stderr, "sf-tft-mirror: cannot query the HDMI display\n");
+    if (!disp) {
+        fprintf(stderr, "sf-tft-mirror: cannot open the HDMI display (dispmanx)\n");
         return 8;
     }
-    int w = info.width, h = info.height;
-    if (w % OW != 0 || h / (w / OW) > OH) {
-        fprintf(stderr, "sf-tft-mirror: HDMI is %dx%d; run 'sf-tft mirror on' and reboot "
-                        "(480x320 is the supported mirror baseline)\n", w, h);
-        return 8;
-    }
-    uint32_t dummy = 0;
-    DISPMANX_RESOURCE_HANDLE_T sres = vc_dispmanx_resource_create(VC_IMAGE_RGBA32, w, h, &dummy);
-    if (!sres) { fprintf(stderr, "sf-tft-mirror: snapshot resource allocation failed\n"); return 9; }
-    uint8_t *sbuf = malloc((size_t)w * h * 4);
-    uint8_t *prev = calloc(1, dumb.size);
-    if (!sbuf || !prev) { fprintf(stderr, "sf-tft-mirror: out of memory\n"); return 9; }
-    int factor = w / OW;
-    int sh = h / factor;
-    int top = (OH - sh) / 2;
-    printf("sf-tft-mirror: %s %dx%d -> HDMI %dx%d (scale 1/%d), %dx%d panel\n",
-           card, mode.hdisplay, mode.vdisplay, w, h, factor, OW, OH);
 
-    struct timespec t0, t1, ta, tb, tc, td, te, ts = { .tv_nsec = 4000000L };
+    const struct timespec ts = { .tv_nsec = 4000000L };      /* mirror pacing */
+    const struct timespec retry = { .tv_nsec = 500000000L }; /* fallback re-check */
+    int fallback_shown = 0, force_full = 1, frames = 0;
+    int w = 0, h = 0, factor = 0, sh = 0, top = 0;
+    DISPMANX_RESOURCE_HANDLE_T sres = 0;
+    uint8_t *sbuf = NULL, *prev = NULL;
+    uint32_t dummy = 0;
+    struct timespec t0, t1, ta, tb, tc, td, te;
     double acc_snap = 0, acc_conv = 0, acc_dirty = 0, acc_sleep = 0;
-    int frames = 0;
     clock_gettime(CLOCK_MONOTONIC, &t0);
+
     for (;;) {
+        DISPMANX_MODEINFO_T info;
+        int valid = !getenv("SF_TFT_MIRROR_FORCE_FALLBACK") && /* test hook */
+                    hdmi_connected() &&
+                    vc_dispmanx_display_get_info(disp, &info) == 0 &&
+                    info.width >= OW && info.height >= OH &&
+                    info.width % OW == 0 && info.width <= 8192 && info.height <= 8192 &&
+                    info.height / (info.width / OW) <= OH;
+        if (!valid) {
+            /* ---- R8: no usable HDMI -> keep the panel lit with a fallback ---- */
+            if (sres) {
+                vc_dispmanx_resource_delete(sres); sres = 0;
+                free(sbuf); sbuf = NULL; free(prev); prev = NULL; w = h = 0;
+            }
+            if (!fallback_shown) {
+                fill_fallback(fb, dumb.pitch);
+                __sync_synchronize();
+                drmModeClip clip = { .x1 = 0, .y1 = 0, .x2 = OW, .y2 = OH };
+                int rr = drmModeDirtyFB(fd, fb_id, &clip, 1);
+                if (rr)
+                    fprintf(stderr, "sf-tft-mirror: fallback dirtyfb failed %d (%s)\n", rr, strerror(errno));
+                fallback_shown = 1;
+                printf("sf-tft-mirror: HDMI not detected - showing the fallback screen on the panel\n");
+            }
+            frames++;
+            if (maxframes && frames >= maxframes)
+                break;
+            nanosleep(&retry, NULL);
+            continue;
+        }
+        if (w != (int)info.width || h != (int)info.height) {
+            if (sres) {
+                vc_dispmanx_resource_delete(sres); sres = 0;
+                free(sbuf); sbuf = NULL; free(prev); prev = NULL;
+            }
+            w = info.width; h = info.height;
+            factor = w / OW; sh = h / factor; top = (OH - sh) / 2;
+            sres = vc_dispmanx_resource_create(VC_IMAGE_RGBA32, w, h, &dummy);
+            sbuf = malloc((size_t)w * h * 4);
+            prev = calloc(1, dumb.size);
+            if (!sres || !sbuf || !prev) {
+                fprintf(stderr, "sf-tft-mirror: snapshot allocation failed\n");
+                return 9;
+            }
+            force_full = 1;
+            printf("sf-tft-mirror: %s %dx%d -> HDMI %dx%d (scale 1/%d), %dx%d panel\n",
+                   card, mode.hdisplay, mode.vdisplay, w, h, factor, OW, OH);
+        }
+        if (fallback_shown) {
+            fallback_shown = 0;
+            printf("sf-tft-mirror: HDMI is back - resuming mirror\n");
+        }
+
         clock_gettime(CLOCK_MONOTONIC, &ta);
         int r = vc_dispmanx_snapshot(disp, sres, 0);
-        if (r != 0) { fprintf(stderr, "sf-tft-mirror: snapshot failed (%d)\n", r); break; }
-        VC_RECT_T rect;
-        vc_dispmanx_rect_set(&rect, 0, 0, w, h);
-        r = vc_dispmanx_resource_read_data(sres, &rect, sbuf, w * 4);
-        if (r != 0) { fprintf(stderr, "sf-tft-mirror: snapshot read failed (%d)\n", r); break; }
+        if (r == 0) {
+            VC_RECT_T rect;
+            vc_dispmanx_rect_set(&rect, 0, 0, w, h);
+            r = vc_dispmanx_resource_read_data(sres, &rect, sbuf, w * 4);
+        }
+        if (r != 0) {
+            /* HDMI went away mid-snapshot: drop to the fallback path next loop */
+            fprintf(stderr, "sf-tft-mirror: snapshot failed (%d), HDMI lost?\n", r);
+            vc_dispmanx_resource_delete(sres); sres = 0;
+            free(sbuf); sbuf = NULL; free(prev); prev = NULL; w = h = 0;
+            nanosleep(&retry, NULL);
+            continue;
+        }
         clock_gettime(CLOCK_MONOTONIC, &tb);
         for (int y = 0; y < sh; y++) {
             uint16_t *row = (uint16_t *)(fb + (size_t)(y + top) * dumb.pitch);
@@ -180,15 +276,21 @@ int main(void)
                 }
             }
         }
+        if (force_full) { /* first frame after start/fallback: repaint everything */
+            minx = 0; miny = 0; maxx = OW - 1; maxy = OH - 1;
+            force_full = 0;
+        }
         clock_gettime(CLOCK_MONOTONIC, &tc);
         if (maxx >= 0) {
             drmModeClip clip = { .x1 = minx, .y1 = miny, .x2 = maxx + 1, .y2 = maxy + 1 };
             r = drmModeDirtyFB(fd, fb_id, &clip, 1);
-            if (r) fprintf(stderr, "sf-tft-mirror: dirtyfb failed %d (%s)\n", r, strerror(errno));
+            if (r)
+                fprintf(stderr, "sf-tft-mirror: dirtyfb failed %d (%s)\n", r, strerror(errno));
         }
         clock_gettime(CLOCK_MONOTONIC, &td);
         frames++;
-        if (maxframes && frames >= maxframes) break;
+        if (maxframes && frames >= maxframes)
+            break;
         nanosleep(&ts, NULL);
         clock_gettime(CLOCK_MONOTONIC, &te);
         if (stats) {
@@ -204,8 +306,9 @@ int main(void)
         }
     }
     fprintf(stderr, "sf-tft-mirror: stopped after %d frames\n", frames);
-    vc_dispmanx_resource_delete(sres);
+    if (sres)
+        vc_dispmanx_resource_delete(sres);
     vc_dispmanx_display_close(disp);
     bcm_host_deinit();
-    return 1; /* let systemd restart it on failure */
+    return 0;
 }

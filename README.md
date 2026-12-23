@@ -204,6 +204,11 @@ sudo reboot
 - Only pixels that changed are sent, so a static menu costs no SPI traffic.
   Measured on a Pi 4 at 125 MHz SPI: static loop ~46 fps, full-screen change
   about 14 fps (SPI limited).
+- No HDMI: the mirror block also sets `hdmi_force_hotplug=1`, so the HDMI
+  output exists even when the monitor wakes late or is off. If HDMI really is
+  unavailable, `sf-tft-mirror` stays running, draws a built-in **"HDMI NOT
+  DETECTED"** screen on the 3.5" panel (`tools/sf-tft-fallback.h`), retries
+  every 500 ms and resumes the mirror as soon as HDMI is back (R8/R9).
 - Extended display (two independent pictures) is not implemented for RetroPie;
   mirroring is the supported fallback. Requirements, bring-up notes and known
   limits: [docs/retropie-mirror.md](docs/retropie-mirror.md).
