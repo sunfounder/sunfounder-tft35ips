@@ -166,8 +166,11 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
   leaves a virtual HDMI output for ES to render on; the panel then mirrors
   that through the normal path. Test hook: `SF_TFT_MIRROR_FORCE_FALLBACK=1`
   forces the fallback screen. Smoke test of the forced fallback passed
-  (log: "HDMI not detected - showing the fallback screen on the panel");
-  the physical unplug-HDMI cold-boot test is still to be done.
+  (log: "HDMI not detected - showing the fallback screen on the panel").
+  **R8 verified on the physical machine (2026-12-23):** user cold-booted with
+  the HDMI cable unplugged; the 3.5" panel showed the normal RetroPie picture
+  (virtual HDMI output from `hdmi_force_hotplug=1`, mirror active), so no
+  fallback screen was needed in that path.
 - Performance at 125 MHz SPI (480x320): static loop ~46.5 fps (snapshot+read
   4.9 ms, convert+diff 12.2 ms, damage none -> no SPI, sleep 4.1 ms).
   Full-screen change: `drmModeDirtyFB` ~58 ms -> about 14 fps ceiling; the
@@ -218,8 +221,12 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
       1:1; colours correct; service auto-starts after reboot.
 - [x] Mirror mode off: config block removed, service disabled, HDMI native
       3840x2160 again after reboot; HDMI remains the debug path.
-- [ ] R8: cold boot with HDMI unplugged / not detected -> the 3.5" panel still
-      lights with visible content and stays usable on its own.
+- [x] R8: cold boot with the HDMI cable **unplugged** -> the 3.5" panel shows
+      the normal RetroPie picture (2026-12-23, user-tested). With
+      `hdmi_force_hotplug=1` the virtual HDMI output still exists, ES renders
+      at 480x320 and the mirror drives the panel; the built-in "HDMI NOT
+      DETECTED" fallback screen is a second line of defence (smoke-tested with
+      `SF_TFT_MIRROR_FORCE_FALLBACK=1`, not reached by a plain unplug).
 - [ ] R9: unplug / replug HDMI while running -> panel recovers, no dark screen
       or restart loop.
 - [ ] Fresh install through `install.sh` on RetroPie (see open item 1).
