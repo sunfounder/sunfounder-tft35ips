@@ -12,6 +12,7 @@
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
 #include <linux/module.h>
+#include <linux/version.h>
 #include <linux/property.h>
 #include <linux/spi/spi.h>
 
@@ -321,9 +322,12 @@ static const struct drm_driver sunfounder_tft35ips_driver = {
 	.debugfs_init		= mipi_dbi_debugfs_init,
 	.name			= "sunfounder-tft35ips",
 	.desc			= "SunFounder TFT35IPS",
-	/* .date must be non-NULL: DRM_IOCTL_VERSION (drmGetVersion()) does
-	 * strlen() on it. RetroArch enumerates DRM cards at startup. */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
+	/* .date must be non-NULL on older kernels (DRM_IOCTL_VERSION does
+	 * strlen() on it) but the field was removed from struct drm_driver
+	 * in 6.18; this driver is built for 7.x, so this normally is not set. */
 	.date			= "20261223",
+#endif
 	.major			= 1,
 	.minor			= 0,
 };
