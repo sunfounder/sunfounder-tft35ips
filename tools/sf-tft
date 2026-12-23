@@ -7,6 +7,7 @@ Usage:
     sf-tft cali-test
     sf-tft uninstall
     sf-tft touch-map [--clear]
+    sf-tft mirror [on|off|status]
     sf-tft status
 
 doctor checks the driver installation, device-tree overlay, DRM output, touch
@@ -28,6 +29,30 @@ TOUCH_NAME = "ADS7846 Touchscreen"
 CONFIG_CANDIDATES = ["/boot/firmware/config.txt", "/boot/config.txt"]
 CALIB_RULE = "/etc/udev/rules.d/99-ads7846-calibration.rules"
 CALIBRATE_BIN = "/usr/local/bin/touch-calibrate"
+MIRROR_BEGIN = "# >>> sunfounder-tft35ips mirror >>>"
+MIRROR_END = "# <<< sunfounder-tft35ips mirror <<<"
+MIRROR_BLOCK = [
+    MIRROR_BEGIN,
+    "# Managed by 'sf-tft mirror on|off'. The smallest screen is the baseline:",
+    "# HDMI and the 3.5\" panel both run at 480x320, the panel mirrors HDMI.",
+    "hdmi_group=2",
+    "hdmi_mode=87",
+    "hdmi_cvt=480 320 60 1 0 0 0",
+    "hdmi_force_hotplug=1",
+    MIRROR_END,
+]
+MIRROR_UNIT = "sunfounder-tft35ips-mirror.service"
+MIRROR_BIN = "/usr/local/bin/sf-tft-mirror"
+MIRROR_RULES = "/etc/udev/rules.d/72-sunfounder-tft-drm.rules"
+MIRROR_RULES_TEXT = '''# SunFounder TFT 3.5" panel (RetroPie).
+#
+# Keep the panel's own DRM card away from user-space KMS clients.  RetroArch
+# 1.10's KMS context enumerates /dev/dri and picks this 480x320 card; Mesa
+# then tries to load a DRI driver named "sunfounder-tft35ips", fails, and
+# RetroArch segfaults.  Only the root sf-tft-mirror daemon needs this card.
+# uaccess is removed so logind does not re-grant the seat user access.
+SUBSYSTEM=="drm", KERNEL=="card*", SUBSYSTEMS=="spi", DRIVERS=="sunfounder-tft35ips", TAG-="uaccess", MODE="0600", GROUP="root"
+'''
 
 GREEN = "\033[32m"
 YELLOW = "\033[33m"
@@ -605,7 +630,7 @@ def cmd_uninstall(args=None):
             lines = f.readlines()
         # match anywhere in the line: the overlay may carry parameters
         # (dtoverlay=<name>,rotate=90) or be commented out
-        kept = [l for l in lines if NAME not in l]
+        kept = mirror_lines([l for l in lines if NAME not in l])
         if len(kept) != len(lines):
             with open(config, "w", encoding="utf-8") as f:
                 f.writelines(kept)
@@ -625,7 +650,13 @@ def cmd_uninstall(args=None):
     shutil.rmtree("/usr/src/%s-1.0.0" % NAME, ignore_errors=True)
     run(["depmod", "-a"])
 
+    if os.path.isdir("/run/systemd/system"):
+        run(["systemctl", "disable", "--now", MIRROR_UNIT])
+        run(["systemctl", "daemon-reload"])
     for p in ("/usr/local/bin/sf-tft",
+              "/usr/local/bin/sf-tft-mirror",
+              "/etc/systemd/system/" + MIRROR_UNIT,
+              MIRROR_RULES,
               "/usr/local/bin/touch-calibrate",
               "/usr/local/bin/sf-tft-x11-mode",
               "/usr/local/bin/sf-tft-calibrate-once",
@@ -685,6 +716,102 @@ def cmd_uninstall(args=None):
     return 0
 
 
+def mirror_lines(lines):
+    """Return lines with the managed mirror mode block removed."""
+    out, skip = [], False
+    for line in lines:
+        s = line.strip()
+        if s == MIRROR_BEGIN:
+            skip = True
+            continue
+        if skip:
+            if s == MIRROR_END:
+                skip = False
+            continue
+        out.append(line)
+    return out
+
+
+def mirror_enabled(config):
+    if not config:
+        return False
+    with open(config, encoding="utf-8", errors="ignore") as f:
+        return MIRROR_BEGIN in f.read()
+
+
+def cmd_mirror(args=None):
+    """sf-tft mirror [on|off|status] — the opt-in dual display (mirror) mode.
+
+    on  : write the 480x320 HDMI baseline block into config.txt and enable the
+          mirror service. Reboot required (HDMI mode is read at boot).
+    off : remove the block and disable the service; reboot restores the HDMI
+          display's native mode. The system configuration is otherwise untouched.
+    """
+    action = (args or ["status"])[0]
+    config = config_txt()
+    if action == "status":
+        say("mirror  : %s" % ("on (480x320 baseline, panel mirrors HDMI)"
+                              if mirror_enabled(config) else "off"))
+        r = run(["systemctl", "is-enabled", MIRROR_UNIT])
+        state = r.stdout.strip() if r and r.returncode in (0, 1) else "unknown"
+        say("service : %s" % state)
+        say("binary  : %s" % ("present" if os.path.isfile(MIRROR_BIN) else "missing"))
+        return 0
+    if action not in ("on", "off"):
+        say("usage: sf-tft mirror on|off|status")
+        return 2
+    if os.geteuid() != 0:
+        say("run as root: sudo sf-tft mirror %s" % action)
+        return 1
+    if not config:
+        say("config.txt not found")
+        return 1
+    with open(config, encoding="utf-8") as f:
+        lines = mirror_lines(f.readlines())
+    if action == "on":
+        if not os.path.isfile(MIRROR_BIN):
+            say("sf-tft-mirror is not installed; run the installer first")
+            return 1
+        if not any(l.strip().startswith("dtoverlay=" + NAME) for l in lines):
+            say("the display driver is not enabled; run the installer first")
+            return 1
+        backup = config + ".bak-tft35ips-mirror"
+        if not os.path.exists(backup):
+            import shutil
+            shutil.copy2(config, backup)
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines += [MIRROR_BLOCK[0] + "\n"] + [l + "\n" for l in MIRROR_BLOCK[1:]]
+        with open(config, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+        if os.path.isdir("/run/systemd/system"):
+            run(["systemctl", "daemon-reload"])
+            run(["systemctl", "enable", MIRROR_UNIT])
+        # keep the panel DRM card for the root mirror daemon: RetroArch's KMS
+        # context would otherwise pick it and crash in Mesa (see the rule text)
+        try:
+            cur = open(MIRROR_RULES).read() if os.path.exists(MIRROR_RULES) else None
+            if cur != MIRROR_RULES_TEXT:
+                with open(MIRROR_RULES, "w") as rf:
+                    rf.write(MIRROR_RULES_TEXT)
+                say("installed " + MIRROR_RULES)
+        except OSError as e:
+            say("warning: could not write %s: %s" % (MIRROR_RULES, e))
+        run(["udevadm", "control", "--reload-rules"])
+        run(["udevadm", "trigger", "--subsystem-match=drm"])
+        say("mirror mode enabled: HDMI 480x320 baseline, panel 480x320.")
+        say("Reboot to apply.")
+    else:
+        with open(config, "w", encoding="utf-8") as f:
+            f.writelines(lines)
+        if os.path.isdir("/run/systemd/system"):
+            run(["systemctl", "disable", "--now", MIRROR_UNIT])
+            run(["systemctl", "daemon-reload"])
+        say("mirror mode disabled; the HDMI custom mode block was removed.")
+        say("Reboot to restore the HDMI display's native mode.")
+    return 0
+
+
 def cmd_status(args=None):
     config = config_txt()
     say("overlay : %s" % (overlay_line(config) or "not configured"))
@@ -716,6 +843,7 @@ def main():
         "cali-test": cmd_cali_test,
         "uninstall": cmd_uninstall,
         "touch-map": cmd_touch_map,
+        "mirror": cmd_mirror,
         "desktop-setup": cmd_desktop_setup,
         "status": cmd_status,
     }

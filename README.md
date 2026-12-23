@@ -24,6 +24,8 @@ on Raspberry Pi 4 / 5.
 - Raspberry Pi OS Bullseye (kernel 6.1), Bookworm (6.6), Trixie (6.18)
 - Debian 64-bit
 - Kali (X11) with the fbdev fallback described below
+- RetroPie for Raspberry Pi 4 (Raspbian 10 buster, kernel 5.10, armv7l) with
+  the mirror option described below
 
 ## X11 desktops (Kali and friends)
 
@@ -172,7 +174,50 @@ here:
 
 - **touch SPI 2 MHz** (the XPT2046 maximum is 3.25 MHz).
 
+## RetroPie: HDMI + 3.5" display (mirror mode)
+
+On RetroPie for Pi 4 (Raspbian 10, kernel 5.10, armv7l, `vc4-fkms-v3d`) the
+driver builds through the `SF_TFT_LEGACY` path. EmulationStation renders on the
+vc4 HDMI card and does not touch `fb0`; the installer therefore also builds
+`sf-tft-mirror`: it takes the composed HDMI picture with a dispmanx snapshot,
+converts it to RGB565 and drives the panel's own DRM card (`drmModeSetCrtc`
+once, `drmModeDirtyFB` with the changed bounding box for every update).
+
+Dual display is opt-in and is switched manually (the panel's presence cannot
+be auto-detected):
+
+```bash
+sudo sf-tft mirror on     # 480x320 baseline + enables the mirror service
+sudo reboot
+sudo sf-tft mirror off    # removes the block again, disables the service
+sudo reboot
+```
+
+- `mirror on` appends a marked block to `config.txt` (`hdmi_group=2`,
+  `hdmi_mode=87`, `hdmi_cvt=480 320 60 1 0 0 0`, `hdmi_force_hotplug=1`).
+  HDMI then also runs at the panel's native 480x320 - the smallest screen is
+  the baseline - and enables
+  `sunfounder-tft35ips-mirror.service`. `config.txt` is backed up once as
+  `config.txt.bak-tft35ips-mirror`.
+- `mirror off` and `sudo sf-tft uninstall` remove the block and disable the
+  service; HDMI returns to its native mode after the next reboot.
+- Only pixels that changed are sent, so a static menu costs no SPI traffic.
+  Measured on a Pi 4 at 125 MHz SPI: static loop ~46 fps, full-screen change
+  about 14 fps (SPI limited).
+- No HDMI: the mirror block also sets `hdmi_force_hotplug=1`, so the HDMI
+  output exists even when the monitor wakes late or is off. If HDMI really is
+  unavailable, `sf-tft-mirror` stays running, draws a built-in **"HDMI NOT
+  DETECTED"** screen on the 3.5" panel (`tools/sf-tft-fallback.h`), retries
+  every 500 ms and resumes the mirror as soon as HDMI is back (R8/R9).
+- Extended display (two independent pictures) is not implemented for RetroPie;
+  mirroring is the supported fallback. Requirements, bring-up notes and known
+  limits: [docs/retropie-mirror.md](docs/retropie-mirror.md).
+
 ## Uninstall
+
+`sudo sf-tft uninstall` removes the driver, the tools (including the mirror
+binary and service), the overlay settings and the managed mirror block.
+The manual steps are:
 
 ```bash
 sudo dkms remove -m sunfounder-tft35ips -v 1.0.0 --all

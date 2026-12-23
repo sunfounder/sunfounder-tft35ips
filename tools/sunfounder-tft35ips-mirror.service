@@ -1,0 +1,15 @@
+[Unit]
+Description=SunFounder TFT 3.5" RetroPie mirror (HDMI -> SPI panel)
+Documentation=https://github.com/sunfounder/sunfounder-tft35ips
+# Enabled/disabled by `sf-tft mirror on|off`; it is not wanted by default.
+After=systemd-udev-settle.service
+ConditionPathExists=/opt/vc/lib/libbcm_host.so
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/sf-tft-mirror
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

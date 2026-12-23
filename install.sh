@@ -199,6 +199,32 @@ install -m 644 "$SRC/tools/touch-calibrate/touch-calibrate.desktop" \
     /usr/share/applications/touch-calibrate.desktop
 install -m 755 "$SRC/tools/sf-tft-x11-mode" /usr/local/bin/sf-tft-x11-mode
 install -m 755 "$SRC/tools/sf-tft-calibrate-once" /usr/local/bin/sf-tft-calibrate-once
+# RetroPie dual display (mirror) support. Built on the target; the service is
+# installed but NOT enabled: the user opts in with 'sudo sf-tft mirror on'.
+if command -v gcc >/dev/null 2>&1 && [ -f /usr/include/libdrm/xf86drm.h ] && [ -d /opt/vc/include ]; then
+    if gcc -O2 -I/usr/include/libdrm -I/opt/vc/include \
+        -I/opt/vc/include/interface/vmcs_host/linux \
+        -o /tmp/sf-tft-mirror "$SRC/tools/sf-tft-mirror.c" \
+        -ldrm -L/opt/vc/lib -lbcm_host -lvchiq_arm -lvcos -lpthread -lrt; then
+        install -m 755 /tmp/sf-tft-mirror /usr/local/bin/sf-tft-mirror
+        install -m 644 "$SRC/tools/sunfounder-tft35ips-mirror.service" \
+            /etc/systemd/system/sunfounder-tft35ips-mirror.service
+        ok "sf-tft-mirror installed (dual display: sudo sf-tft mirror on)"
+    else
+        warn "sf-tft-mirror could not be built; dual-display feature not installed"
+    fi
+else
+    warn "mirror build deps missing (gcc / libdrm-dev / VC4 userland); dual-display not installed"
+fi
+# RetroPie: RetroArch's KMS context enumerates /dev/dri and would pick the
+# panel's own DRM card (then crash in Mesa). Keep that card root-only for the
+# mirror daemon; on other systems leave the device permissions untouched.
+if [ -d /opt/retropie ] && [ -f "$SRC/tools/72-sunfounder-tft-drm.rules" ]; then
+    install -m 644 "$SRC/tools/72-sunfounder-tft-drm.rules" /etc/udev/rules.d/72-sunfounder-tft-drm.rules
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=drm >/dev/null 2>&1 || true
+    ok "RetroPie: panel DRM card kept root-only for sf-tft-mirror"
+fi
 install -d /usr/share/bash-completion/completions
 install -m 644 "$SRC/tools/sf-tft.bash" /usr/share/bash-completion/completions/sf-tft
 mkdir -p /etc/xdg/autostart
@@ -281,6 +307,7 @@ echo "   Touch calibration opens automatically on the first desktop login."
 echo "   Check with:  sf-tft doctor"
 echo "   Calibrate:   sf-tft calibrate"
 echo "   Uninstall:   sudo sf-tft uninstall"
+echo "   Dual display (RetroPie): sudo sf-tft mirror on"
 
 if [ -z "${TFT35IPS_NO_REBOOT_PROMPT:-}" ] && [ -r /dev/tty ]; then
     read -r -p "Reboot now? (y/n) " -n 1 REPLY < /dev/tty || true

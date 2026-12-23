@@ -321,6 +321,9 @@ static const struct drm_driver sunfounder_tft35ips_driver = {
 	.debugfs_init		= mipi_dbi_debugfs_init,
 	.name			= "sunfounder-tft35ips",
 	.desc			= "SunFounder TFT35IPS",
+	/* .date must be non-NULL: DRM_IOCTL_VERSION (drmGetVersion()) does
+	 * strlen() on it. RetroArch enumerates DRM cards at startup. */
+	.date			= "20261223",
 	.major			= 1,
 	.minor			= 0,
 };
