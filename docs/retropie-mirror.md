@@ -229,6 +229,10 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
       `SF_TFT_MIRROR_FORCE_FALLBACK=1`, not reached by a plain unplug).
 - [x] R9: unplug / replug HDMI while running -> user-tested 2026-12-23, no
       problem (panel recovers; no dark screen or restart loop).
+- [x] RetroPie game launch: user-tested 2026-12-23 (game runs, mirror shows
+      it, smooth). After a cold boot the udev rule keeps the panel card
+      root-only, so RetroArch uses vc4 and no longer segfaults; verified by
+      the user again after the rule was installed.
 - [ ] Fresh install through `install.sh` on RetroPie (see open item 1).
 - [ ] `sudo sf-tft uninstall` end-to-end on RetroPie (code added, not run).
 - [ ] No regression on the already supported kernels/distros.
