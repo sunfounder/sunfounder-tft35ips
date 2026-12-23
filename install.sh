@@ -22,8 +22,8 @@
 #                                  is given the installer asks on the terminal
 #
 # Panel selection (the two panels cannot be told apart in software):
-#   --panel ips       MHS-3.5inch Display-IPS   (ST7796S, default)
-#   --panel non-ips   MHS-3.5inch Display      (ILI9486, non-IPS)
+#   --panel ips       MHS-3.5inch Display-IPS   (default)
+#   --panel non-ips   MHS-3.5inch Display
 #   e.g. curl -sSL .../install.sh | sudo bash -s -- --panel non-ips
 
 set -e
@@ -90,7 +90,7 @@ normalize_panel() {
 }
 if [ -z "$PANEL" ]; then
     if [ -r /dev/tty ] && [ -w /dev/tty ] && [ -z "${TFT35IPS_NO_PROMPT:-}" ]; then
-        printf '\nWhich 3.5" display do you have?\n  1) MHS-3.5inch Display-IPS  (IPS, ST7796S)   [default]\n  2) MHS-3.5inch Display      (non-IPS, ILI9486)\nSelect [1/2]: ' > /dev/tty
+        printf '\nWhich display do you have? (see the silkscreen)\n  1) MHS-3.5inch Display-IPS  [default]\n  2) MHS-3.5inch Display\nSelect [1/2]: ' > /dev/tty
         read -r _ans < /dev/tty || _ans=1
         case "$_ans" in
             2|non-ips|nonips|non_ips|ili9486) PANEL=non-ips ;;
@@ -103,10 +103,10 @@ fi
 _PANEL_NORM="$(normalize_panel "$PANEL")" || die "unknown panel '$PANEL' (use ips or non-ips)"
 PANEL="$_PANEL_NORM"
 if [ "$PANEL" = "non-ips" ]; then
-    PANEL_NAME="MHS-3.5inch Display (non-IPS, ILI9486)"
+    PANEL_NAME="MHS-3.5inch Display"
     OVERLAY_LINE="dtoverlay=sunfounder-tft35ips,panel_type=1"
 else
-    PANEL_NAME="MHS-3.5inch Display-IPS (ST7796S)"
+    PANEL_NAME="MHS-3.5inch Display-IPS"
     OVERLAY_LINE="dtoverlay=sunfounder-tft35ips"
 fi
 echo "Panel: $PANEL_NAME"
