@@ -18,6 +18,13 @@
 #   TFT35IPS_REPO=... TFT35IPS_BRANCH=... TFT35IPS_DIR=...
 #   TFT35IPS_RELEASES=<url>        release download base URL
 #   TFT35IPS_NO_REBOOT_PROMPT=1    do not ask to reboot at the end
+#   TFT35IPS_PANEL=ips|non-ips     panel model; when neither this nor --panel
+#                                  is given the installer asks on the terminal
+#
+# Panel selection (the two panels cannot be told apart in software):
+#   --panel ips       MHS-3.5inch Display-IPS   (ST7796S, default)
+#   --panel non-ips   3.5inch RPi Display      (ILI9486, non-IPS)
+#   e.g. curl -sSL .../install.sh | sudo bash -s -- --panel non-ips
 
 set -e
 
@@ -61,6 +68,48 @@ download() {
 if [ "$EUID" -ne 0 ]; then
     die "Please run as root: curl -sSL ... | sudo bash"
 fi
+
+# ---- panel selection (IPS / non-IPS); cannot be detected in software ----
+PANEL="${TFT35IPS_PANEL:-}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --panel) PANEL="${2:-}"; [ $# -ge 2 ] && shift || true ;;
+        --panel=*) PANEL="${1#--panel=}" ;;
+        --ips) PANEL=ips ;;
+        --non-ips|--nonips) PANEL=non-ips ;;
+        *) die "unknown option: $1 (supported: --panel ips|non-ips)" ;;
+    esac
+    shift
+done
+normalize_panel() {
+    case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in
+        ips|mhs35ips|mhs-3.5inch-display-ips|st7796|st7796s) printf 'ips' ;;
+        non-ips|nonips|non_ips|rpi|rpi-display|3.5inch-rpi-display|ili9486) printf 'non-ips' ;;
+        *) return 1 ;;
+    esac
+}
+if [ -z "$PANEL" ]; then
+    if [ -r /dev/tty ] && [ -w /dev/tty ] && [ -z "${TFT35IPS_NO_PROMPT:-}" ]; then
+        printf '\nWhich 3.5" display do you have?\n  1) MHS-3.5inch Display-IPS  (IPS, ST7796S)   [default]\n  2) 3.5inch RPi Display      (non-IPS, ILI9486)\nSelect [1/2]: ' > /dev/tty
+        read -r _ans < /dev/tty || _ans=1
+        case "$_ans" in
+            2|non-ips|nonips|non_ips|rpi) PANEL=non-ips ;;
+            *) PANEL=ips ;;
+        esac
+    else
+        PANEL=ips
+    fi
+fi
+_PANEL_NORM="$(normalize_panel "$PANEL")" || die "unknown panel '$PANEL' (use ips or non-ips)"
+PANEL="$_PANEL_NORM"
+if [ "$PANEL" = "non-ips" ]; then
+    PANEL_NAME="3.5inch RPi Display (non-IPS, ILI9486)"
+    OVERLAY_LINE="dtoverlay=sunfounder-tft35ips,panel_type=1"
+else
+    PANEL_NAME="MHS-3.5inch Display-IPS (ST7796S)"
+    OVERLAY_LINE="dtoverlay=sunfounder-tft35ips"
+fi
+echo "Panel: $PANEL_NAME"
 
 CONFIG_TXT=""
 for p in /boot/firmware/config.txt /boot/config.txt; do
@@ -292,11 +341,18 @@ fi
 ok "sf-tft and touch-calibrate installed"
 
 if grep -q '^dtoverlay=sunfounder-tft35ips' "$CONFIG_TXT"; then
-    ok "dtoverlay=sunfounder-tft35ips already enabled"
+    CURRENT_LINE="$(grep '^dtoverlay=sunfounder-tft35ips' "$CONFIG_TXT" | tail -1)"
+    if [ "$CURRENT_LINE" = "$OVERLAY_LINE" ]; then
+        ok "$OVERLAY_LINE already enabled"
+    else
+        cp "$CONFIG_TXT" "$CONFIG_TXT.bak-$(date +%Y%m%d%H%M%S)"
+        sed -i "s|^dtoverlay=sunfounder-tft35ips.*|$OVERLAY_LINE|" "$CONFIG_TXT"
+        ok "updated config.txt: $OVERLAY_LINE"
+    fi
 else
     cp "$CONFIG_TXT" "$CONFIG_TXT.bak-$(date +%Y%m%d%H%M%S)"
-    printf 'dtoverlay=sunfounder-tft35ips\n' >> "$CONFIG_TXT"
-    ok "added dtoverlay=sunfounder-tft35ips to $CONFIG_TXT"
+    printf '%s\n' "$OVERLAY_LINE" >> "$CONFIG_TXT"
+    ok "added $OVERLAY_LINE to $CONFIG_TXT"
 fi
 
 # the tools are installed under /usr/local, the clone is no longer needed
@@ -304,6 +360,7 @@ rm -rf "$SRC"
 
 echo
 ok "Install finished. Reboot to apply the driver."
+echo "   Panel: $PANEL_NAME"
 echo "   Touch calibration opens automatically on the first desktop login."
 echo "   Check with:  sf-tft doctor"
 echo "   Calibrate:   sf-tft calibrate"

@@ -56,6 +56,10 @@
 				rotation = <180>;
                                 bgr;
                                 color_invert;
+				/* 0 = MHS-3.5inch Display-IPS (ST7796S, default)
+				 * 1 = 3.5inch RPi Display (non-IPS, ILI9486)
+				 * software cannot tell them apart: chosen at install */
+				panel_type = <0>;
 				reset-gpios = <&gpio 25 0>; // GPIO_ACTIVE_HIGH
 				dc-gpios = <&gpio 24 0>; // GPIO_ACTIVE_HIGH
                                 /*
@@ -102,6 +106,7 @@
 		rotate =	<&sunfounder_tft35ips>,"rotation:0";
 		bgr = 		<&sunfounder_tft35ips>,"bgr=0";
                 color_invert=   <&sunfounder_tft35ips>,"color_invert!";
+		panel_type =	<&sunfounder_tft35ips>,"panel_type:0";
 		xohms =		<&sunfounder_tft35ips_ts>,"ti,x-plate-ohms;0";
 		invx =		<&sunfounder_tft35ips_ts>,"touchscreen-inverted-x!";
 		invy =		<&sunfounder_tft35ips_ts>,"touchscreen-inverted-y!";

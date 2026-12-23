@@ -76,6 +76,31 @@ needed); otherwise it builds from source. Releases are produced by the
 
 Then reboot. The panel comes up as a standard DRM output at 480x320.
 
+### Which panel do you have?
+
+Two 3.5" panels are supported by this driver. Software cannot tell them
+apart (the EDID is a built-in fake and the controller does not answer
+register reads), so the installer asks, or you pass the choice:
+
+| Panel | Controller | Answer / flag |
+| --- | --- | --- |
+| MHS-3.5inch Display-IPS (default) | ST7796S | `1` / `--panel ips` |
+| 3.5inch RPi Display (non-IPS) | ILI9486 | `2` / `--panel non-ips` |
+
+Non-interactive install with the choice on the command line:
+
+```bash
+curl -sSL https://raw.githubusercontent.com/sunfounder/sunfounder-tft35ips/main/install.sh | sudo bash -s -- --panel non-ips
+# or
+curl -sSL https://raw.githubusercontent.com/sunfounder/sunfounder-tft35ips/main/install.sh | sudo TFT35IPS_PANEL=non-ips bash
+```
+
+The choice is written to `config.txt` as
+`dtoverlay=sunfounder-tft35ips,panel_type=1` for the non-IPS panel (plain
+`dtoverlay=sunfounder-tft35ips` for the IPS panel). The non-IPS panel uses
+the ILI9486 initialisation sequence instead of the ST7796S one; the ST7796S
+sequence showed inverted colours on a non-IPS panel.
+
 Manual install:
 
 ```bash

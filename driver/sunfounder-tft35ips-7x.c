@@ -85,6 +85,7 @@ struct sunfounder_tft35ips_device {
 
 static bool g_bgr_enabled;
 static bool g_color_invert_enabled;
+static bool g_panel_ili9486;
 
 
 /*
@@ -154,6 +155,31 @@ static int sf_tft_panel_init(struct mipi_dbi_dev *dbidev)
 
 	mipi_dbi_command(dbi, MIPI_DCS_SET_DISPLAY_OFF);
 	msleep(120);
+
+	if (g_panel_ili9486) {
+		/* 3.5inch RPi Display (non-IPS, ILI9486): init from the old
+		 * SunFounder mhs35 overlay.  No INVON on this panel. */
+		mipi_dbi_command(dbi, 0xf1, 0x36, 0x04, 0x00, 0x3c, 0x0f, 0x8f);
+		mipi_dbi_command(dbi, 0xf2, 0x18, 0xa3, 0x12, 0x02, 0xb2, 0x12, 0xff, 0x10, 0x00);
+		mipi_dbi_command(dbi, 0xf8, 0x21, 0x04);
+		mipi_dbi_command(dbi, 0xf9, 0x00, 0x08);
+		mipi_dbi_command(dbi, 0x36, 0x08);
+		mipi_dbi_command(dbi, 0xb4, 0x00);
+		mipi_dbi_command(dbi, 0xc1, 0x41);
+		mipi_dbi_command(dbi, 0xc5, 0x00, 0x91, 0x80, 0x00);
+		mipi_dbi_command(dbi, 0xe0, 0x0f, 0x1f, 0x1c, 0x0c, 0x0f, 0x08, 0x48, 0x98,
+				 0x37, 0x0a, 0x13, 0x04, 0x11, 0x0d, 0x00);
+		mipi_dbi_command(dbi, 0xe1, 0x0f, 0x32, 0x2e, 0x0b, 0x0d, 0x05, 0x47, 0x75,
+				 0x37, 0x06, 0x10, 0x03, 0x24, 0x20, 0x00);
+		mipi_dbi_command(dbi, 0x3a, 0x55);
+		mipi_dbi_command(dbi, 0x11);
+		msleep(120);
+		mipi_dbi_command(dbi, 0x36, 0x28);
+		msleep(255);
+		mipi_dbi_command(dbi, 0x29);
+		msleep(100);
+		return 0;
+	}
 
 	mipi_dbi_command(dbi, ST7796_SLPOUT);
 	msleep(255);
@@ -362,6 +388,12 @@ static int sunfounder_tft35ips_probe(struct spi_device *spi)
 
 	g_bgr_enabled = device_property_read_bool(dev, "bgr");
 	g_color_invert_enabled = device_property_read_bool(dev, "color_invert");
+	{
+		u32 panel_type = 0;
+
+		device_property_read_u32(dev, "panel_type", &panel_type);
+		g_panel_ili9486 = (panel_type == 1);
+	}
 
 	tft = devm_drm_dev_alloc(dev, &sunfounder_tft35ips_driver,
 				 struct sunfounder_tft35ips_device, dbidev.drm);
