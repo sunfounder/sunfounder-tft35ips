@@ -106,6 +106,7 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
 | systemctl reboot left the machine on the network but without SSH | with a hung D-state task in the user's syscall, logind shutdown stops services and then stalls | power-cycle; after the SPI fix, normal reboots work |
 | white square on the mirrored TFT | in the HDMI picture itself (ES), present with our driver unloaded | not a mirror bug |
 | two 4K dispmanx resources fail (`resource_create failed`) | GPU memory when mirror and a snapshot tool both allocate 3840x2160 RGBA | smaller (480x320) resources now; only one owner |
+| after a cold power-on the TFT stays dark; dmesg says `No displays found. Consider forcing hotplug if HDMI is attached`, no `card*-HDMI-A-1` connector appears | the monitor was not detected when the Pi booted; without the HDMI output EmulationStation has no screen and the dispmanx snapshot returns garbage | `hdmi_force_hotplug=1` in the mirror block: the HDMI connector and the 480x320 mode are generated at boot even when the monitor wakes late. Verified: cold-boot state + reboot -> `card1-HDMI-A-1 connected 480x320`, mirror active, ES running |
 
 - Panel identity: the two SunFounder 3.5" variants (MHS-3.5inch Display-IPS
   with the converter, and the 3.5inch RPi Display without it) cannot be told

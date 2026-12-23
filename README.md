@@ -194,8 +194,9 @@ sudo reboot
 ```
 
 - `mirror on` appends a marked block to `config.txt` (`hdmi_group=2`,
-  `hdmi_mode=87`, `hdmi_cvt=480 320 60 1 0 0 0`). HDMI then also runs at the
-  panel's native 480x320 - the smallest screen is the baseline - and enables
+  `hdmi_mode=87`, `hdmi_cvt=480 320 60 1 0 0 0`, `hdmi_force_hotplug=1`).
+  HDMI then also runs at the panel's native 480x320 - the smallest screen is
+  the baseline - and enables
   `sunfounder-tft35ips-mirror.service`. `config.txt` is backed up once as
   `config.txt.bak-tft35ips-mirror`.
 - `mirror off` and `sudo sf-tft uninstall` remove the block and disable the
