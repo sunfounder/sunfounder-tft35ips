@@ -180,40 +180,53 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
   became blue (R/B swapped). Byte order is R,G,B,A; fixed in
   `tools/sf-tft-mirror.c`. This was a prototype bug, not a driver or SPI speed
   issue (colour bars had always been right).
-- Driver branch `feat/kernel-5.10-retropie` (PR #72): legacy build support,
-  the `spi_bus_lock` fix, the no-fbdev legacy probe, AGENTS.md and this spec.
-  Still open, not merged.
+- Driver branch `feat/kernel-5.10-retropie` (PR #72) was merged into main
+  (merge `aa11b79`); v1.0.19 was released from main (29 assets).
+- Fixes after v1.0.19, now on main: libdrm header path check in the installer
+  (`8770d87`), `.date` set only before kernel 6.18 (`cd73a33`, CI had failed
+  on 6.18/7.3 where the field is gone), installer DKMS module path checks
+  (`5afbcd4`, `cb7921d`), Pi 3 no-KMS HDMI check (`338b9e5`).
+- RetroPie game launch (Pi 4): after the `drm_driver.date` NULL deref fix and
+  the udev rule that keeps the panel DRM card root-only, RetroArch skips the
+  panel card, uses vc4 KMS and NES games run; user-tested smooth.
+- Clean-card install verification (2026-12-23):
+  - **Pi 4 Model B Rev 1.5** (RetroPie buster, 5.10.103-v7l+, armv7l, fresh
+    card): `install.sh` with `TFT35IPS_BUILD_FROM_SOURCE=1` succeeded
+    (DKMS deb of v1.0.18 predated the 5.10 fixes; v1.0.19 fixed that).
+    After reboot: driver loaded, mirror off by default and HDMI native
+    3840x2160 (34 modes); `sf-tft mirror on` + reboot -> HDMI 480x320, mirror
+    active, `/dev/dri/card2` 0600 root root.
+  - **Pi 3 Model B Rev 1.2** (RetroPie buster, 5.10.103-v7+, armv7l, fresh
+    card): default `install.sh` (no flag, v1.0.19 deb + installer fixes on
+    main) built through DKMS on the machine and exited 0. DKMS installed the
+    module to `/lib/modules/<kver>/updates/sunfounder-tft35ips.ko`, so the
+    installer check must accept both `updates/` and `updates/dkms/`.
+  - **Pi 3 has no vc4 KMS**: RetroPie's `config.txt` enables `vc4-fkms-v3d`
+    only in its `[pi4]` section. `/sys/class/drm` on the Pi 3 contains only
+    `card0` / `card0-SPI-1` (our panel), no HDMI connector; EmulationStation
+    runs on the legacy dispmanx stack. `sf-tft-mirror` now treats "no
+    HDMI-named DRM connector at all" as unknown and lets the dispmanx display
+    query decide; log becomes `sf-tft-mirror: /dev/dri/card0 480x320 -> HDMI
+    480x320 (scale 1/1), 480x320 panel`. User confirmed the Pi 3 panel lights
+    and games run.
 
 ### Still open
 
-- `install.sh` end-to-end on a clean RetroPie: the first run failed in the
-  DKMS step before the driver fix (the DKMS build should now compile; needs a
-  re-test on the target). The mirror is only built when gcc, libdrm headers
-  (`libdrm-dev`) and `/opt/vc` are present; the test machine had them.
+- `sudo sf-tft uninstall` end-to-end after the udev rule / installer changes.
 - Touch: ADS7846 is present as `/dev/input/event0`, but RetroPie/ES does not
   map it to the UI and `touch-calibrate` needs X11/Wayland. Not addressed yet.
-- Real game (RetroArch) under mirror mode: only the EmulationStation UI has
-  been tested.
 - Extended display (R2 preferred variant): needs a compositor able to drive
   two DRM devices on this 32-bit buster image; not attempted.
 - Product specification sheet / docs mention of RetroPie.
 
 ## 7. Next steps
 
-0. **R8 no-HDMI fallback (next to implement):** when no HDMI connector /
-   display exists, sf-tft-mirror must not exit silently in a restart loop and
-   the panel must still light with visible content — first a readable
-   "HDMI not detected" fallback screen drawn directly on the panel's DRM card,
-   then the standalone path (RetroPie rendering on the panel's own card).
-   Also handle HDMI hotplug (R9) without leaving the panel dark.
-1. Re-test `sudo bash install.sh` on a fresh RetroPie Pi 4 and verify the
-   mirror binary + service are installed (not enabled).
-2. Touch calibration / mapping for RetroPie.
-3. Launch a game (RetroArch) in mirror mode, confirm the snapshot captures it
-   and measure.
-4. Performance: cheaper conversion, double buffering, idle throttling.
-5. Extended display research.
-6. PR review/merge, version bump, specification sheet update.
+1. Touch calibration / mapping for RetroPie.
+2. `sudo sf-tft uninstall` end-to-end after the udev rule changes.
+3. Performance: cheaper conversion, double buffering, idle throttling; measure
+   on Pi 3 as well.
+4. Extended display research.
+5. Product specification sheet update (RetroPie / Pi 3 / mirror).
 
 ## 8. Acceptance checklist for the mirror fallback
 
@@ -233,6 +246,10 @@ EmulationStation  (SDL2 KMSDRM, GL/Mesa V3D, card1 = vc4 HDMI, 480x320)
       it, smooth). After a cold boot the udev rule keeps the panel card
       root-only, so RetroArch uses vc4 and no longer segfaults; verified by
       the user again after the rule was installed.
-- [ ] Fresh install through `install.sh` on RetroPie (see open item 1).
+- [x] Fresh install through `install.sh` on RetroPie: Pi 4 (source-build flag,
+      v1.0.18) and Pi 3 Model B (default path, main with installer fixes).
+- [x] Pi 3 Model B: mirror active at 480x320 on the legacy dispmanx stack (no
+      vc4 KMS / no DRM HDMI connector); user confirmed panel lit and games run.
 - [ ] `sudo sf-tft uninstall` end-to-end on RetroPie (code added, not run).
-- [ ] No regression on the already supported kernels/distros.
+- [ ] No regression on the already supported kernels/distros (v1.0.19 CI built
+      all supported kernels; not installed/run on those machines).

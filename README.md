@@ -24,8 +24,9 @@ on Raspberry Pi 4 / 5.
 - Raspberry Pi OS Bullseye (kernel 6.1), Bookworm (6.6), Trixie (6.18)
 - Debian 64-bit
 - Kali (X11) with the fbdev fallback described below
-- RetroPie for Raspberry Pi 4 (Raspbian 10 buster, kernel 5.10, armv7l) with
-  the mirror option described below
+- RetroPie for Raspberry Pi 4 / Pi 3 (Raspbian 10 buster, kernel 5.10, armv7l)
+  with the mirror option described below (verified on Pi 4 Model B, kernel
+  5.10.103-v7l+, and Pi 3 Model B, kernel 5.10.103-v7+)
 
 ## X11 desktops (Kali and friends)
 
@@ -176,12 +177,17 @@ here:
 
 ## RetroPie: HDMI + 3.5" display (mirror mode)
 
-On RetroPie for Pi 4 (Raspbian 10, kernel 5.10, armv7l, `vc4-fkms-v3d`) the
-driver builds through the `SF_TFT_LEGACY` path. EmulationStation renders on the
-vc4 HDMI card and does not touch `fb0`; the installer therefore also builds
-`sf-tft-mirror`: it takes the composed HDMI picture with a dispmanx snapshot,
-converts it to RGB565 and drives the panel's own DRM card (`drmModeSetCrtc`
-once, `drmModeDirtyFB` with the changed bounding box for every update).
+On RetroPie for Pi 4 / Pi 3 (Raspbian 10, kernel 5.10, armv7l) the driver
+builds through the `SF_TFT_LEGACY` path. On Pi 4, EmulationStation renders on
+the vc4 HDMI card (`vc4-fkms-v3d`, KMS) and does not touch `fb0`; on Pi 3 the
+RetroPie image only enables `vc4-fkms-v3d` in its `[pi4]` section, so
+EmulationStation uses the legacy dispmanx stack and there is no DRM HDMI
+connector in `/sys/class/drm` (only the panel's own card). The installer
+therefore also builds `sf-tft-mirror`: it takes the composed HDMI picture with
+a dispmanx snapshot, converts it to RGB565 and drives the panel's own DRM
+card (`drmModeSetCrtc` once, `drmModeDirtyFB` with the changed bounding box
+for every update). When no HDMI-named DRM connector exists, the daemon relies
+on the dispmanx display info instead of the connector state.
 
 Dual display is opt-in and is switched manually (the panel's presence cannot
 be auto-detected):

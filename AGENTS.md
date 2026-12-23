@@ -59,6 +59,12 @@ touch) on Raspberry Pi 4 / 5 and compatible boards.
 - On the legacy path the probe does not register fbdev emulation: there is no
   `/dev/fb1`. Frames reach the panel through the DRM damage path
   (`drmModeSetCrtc`, then `drmModeDirtyFB`).
+- RetroPie on Pi 3 has **no vc4 KMS**: its `config.txt` enables
+  `vc4-fkms-v3d` only in the `[pi4]` section, so `/sys/class/drm` has no HDMI
+  connector at all (only the panel's own card) and EmulationStation uses the
+  legacy dispmanx stack. `sf-tft-mirror` must then rely on the dispmanx
+  display info, not on a DRM connector. Verified on Pi 3 Model B,
+  5.10.103-v7+ armv7l.
 - Do not "fix" compatibility by upgrading the user's OS or by editing boot
   configuration without the owner's explicit OK.
 
